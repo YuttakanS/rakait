@@ -60,22 +60,23 @@ class SimpleRegression:
 def simple_regression(x: pd.Series, y: pd.Series, feature: str) -> SimpleRegression:
     """Fit simple OLS on rows where both values are present.
 
-    Closed form b1 = cov(x, y) / var(x), b0 = mean(y) - b1 mean(x): two
-    vectorised passes, O(n).
+    ``scipy.stats.linregress`` returns the least-squares line
+    b1 = cov(x, y) / var(x), b0 = mean(y) - b1 mean(x) and the correlation r;
+    for a one-feature fit with an intercept, R² = r². O(n).
     """
+    from scipy import stats
+
     mask = x.notna() & y.notna()
     xs, ys = x[mask].to_numpy(float), y[mask].to_numpy(float)
     if len(xs) < 3 or np.ptp(xs) == 0:
         raise ValueError(f"not enough variation in {feature} to fit a regression")
-    x_mean, y_mean = xs.mean(), ys.mean()
-    slope = float(((xs - x_mean) * (ys - y_mean)).sum() / ((xs - x_mean) ** 2).sum())
-    intercept = float(y_mean - slope * x_mean)
+    slope, intercept, r, p, std_err = stats.linregress(xs, ys)
     fitted = intercept + slope * xs
-    ss_res = float(((ys - fitted) ** 2).sum())
-    ss_tot = float(((ys - y_mean) ** 2).sum())
     residuals = pd.Series(np.nan, index=x.index)
     residuals[mask] = ys - fitted
-    return SimpleRegression(feature, intercept, slope, 1 - ss_res / ss_tot, len(xs), residuals)
+    return SimpleRegression(
+        feature, float(intercept), float(slope), float(r**2), len(xs), residuals
+    )
 
 
 # ----------------------------------------------- B. Multiple linear regression
@@ -945,7 +946,9 @@ def compare_hierarchical(x: np.ndarray, kmeans_labels: np.ndarray, k: int) -> Hi
     increases total within-cluster variance, the same objective K-Means
     minimises, so agreement (high ARI) means the K-Means partition is not an
     artefact of its random initialisation. Cost: O(n^2) memory and O(n^2)
-    time with SciPy's nearest-neighbour chain algorithm.
+    time. scikit-learn's ``AgglomerativeClustering`` assigns the k clusters;
+    SciPy's ``linkage`` on the same data gives the merge tree that the
+    dendrogram and the cophenetic correlation need.
 
     Args:
         x: Standardised feature matrix, ``n x p``.
@@ -958,15 +961,17 @@ def compare_hierarchical(x: np.ndarray, kmeans_labels: np.ndarray, k: int) -> Hi
     Raises:
         ValueError: If ``n`` exceeds :data:`MAX_HIERARCHICAL_N`.
     """
-    from scipy.cluster.hierarchy import cophenet, fcluster, linkage
+    from scipy.cluster.hierarchy import cophenet, linkage
     from scipy.spatial.distance import pdist
+    from sklearn.cluster import AgglomerativeClustering
     from sklearn.metrics import adjusted_rand_score
 
     if len(x) > MAX_HIERARCHICAL_N:
         raise ValueError(f"{len(x)} points exceed the hierarchical limit of {MAX_HIERARCHICAL_N}")
     distances = pdist(x)  # condensed, contiguous float64: computed once, reused twice
     tree = linkage(distances, method="ward")
-    labels = fcluster(tree, t=k, criterion="maxclust")
+    hierarchical_cluster = AgglomerativeClustering(n_clusters=k, metric="euclidean", linkage="ward")
+    labels = hierarchical_cluster.fit_predict(x)
     cophenetic, _ = cophenet(tree, distances)
     return HierarchyComparison(
         k=k,
