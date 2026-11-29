@@ -88,7 +88,8 @@ export function TreeScroll({
       {/* Hide the cue where the whole tree fits: decided by CSS, before any script runs. */}
       <style>{`@container (min-width: ${Math.ceil(contentWidth) + BORDER}px) { [data-tree-cue="${cueId}"] { display: none; } }`}</style>
       <div data-tree-cue={cueId} className="flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span>ต้นไม้นี้กว้างกว่ากรอบ เลื่อนซ้ายขวาได้ (ปุ่ม ลาก ปัดนิ้ว หรือปุ่มลูกศร) · ขอบเส้นประ = ยังมีต่อด้านนั้น</span>
+        <span>ต้นไม้นี้กว้างกว่ากรอบ เลื่อนซ้ายขวาได้ (ปุ่ม ลาก ปัดนิ้ว หรือปุ่มลูกศร)</span>
+        <span>ขอบเส้นประ = ยังมีต่อด้านนั้น</span>
         <span className="flex gap-2">
           <button
             type="button"

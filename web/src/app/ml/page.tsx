@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { RecommendationBadge } from "@/components/badges";
 import { CategoryTabs } from "@/components/category-tabs";
 import { EffectBars, type Effect } from "@/components/effect-bars";
@@ -47,15 +47,15 @@ import {
   treeFeatures,
   treeNodes,
   treeOutline,
-  translateRules,
   type ClassValue,
   type CurvePoint,
   type TreeNode,
 } from "@/lib/ml";
-import { FORMULAS, formulaUnits } from "@/lib/formula";
+import { FORMULAS } from "@/lib/formula";
 import { countText, demandReference, emptyGroupReason, labelRuleText, nicheRuleText, unlabelledText } from "@/lib/demand";
 import { countModelsByCluster, getCoverage, getMarketInsights, getSpecPoints } from "@/lib/queries";
 import type { Category, DemandCluster, MarketInsight, Recommendation } from "@/lib/types";
+import { Example, Figure, Formula, Method, NotYet, Part, ReadNote, RulesText, ScrollTable, Summary, Tech } from "./parts";
 
 export const revalidate = 900;
 
@@ -162,16 +162,34 @@ const AXIS: Record<Category, { name: string; unit: string }> = {
   ssd: { name: "ความจุ", unit: "GB" },
 };
 
-const SECTIONS = [
-  { id: "data", label: "ข้อมูลที่ใช้" },
-  { id: "slr", label: "Simple Linear Regression" },
-  { id: "mlr", label: "Multiple Linear Regression" },
-  { id: "tier-tree", label: "Regression Tree" },
-  { id: "kmeans", label: "K-Means" },
-  { id: "ward", label: "Hierarchical (Ward)" },
-  { id: "timing-tree", label: "Decision Tree" },
-  { id: "linkage", label: "การจับคู่สินค้า" },
-] as const;
+/** The seven methods in page order; each id is the section's anchor. */
+const METHOD_ORDER = ["slr", "mlr", "tier-tree", "kmeans", "ward", "timing-tree", "linkage"] as const;
+type MethodId = (typeof METHOD_ORDER)[number];
+
+/** Per method: the shopper-language heading and the method's own name (the secondary line). */
+const METHODS: Record<MethodId, { label: string; method: string }> = {
+  slr: { label: "ราคาต่อสเปกหนึ่งหน่วย", method: "Simple Linear Regression" },
+  mlr: { label: "ราคายุติธรรมและ Deal Score", method: "Multiple Linear Regression" },
+  "tier-tree": { label: "ระดับราคาตามสเปก", method: "Regression Tree" },
+  kmeans: { label: "กลุ่มความต้องการ", method: "K-Means Clustering" },
+  ward: { label: "ตรวจซ้ำการจัดกลุ่ม", method: "Hierarchical Clustering (Ward)" },
+  "timing-tree": { label: "ซื้อเลยหรือรอก่อน", method: "Decision Tree" },
+  linkage: { label: "สินค้าเดียวกันในหลายร้าน", method: "การจับคู่สินค้า (Regex + TF-IDF)" },
+};
+
+/** Table of contents: the data section, then every method. */
+const SECTIONS: { id: string; label: string; method: string | null }[] = [
+  { id: "data", label: "ข้อมูลที่ใช้", method: null },
+  ...METHOD_ORDER.map((id) => ({ id, ...METHODS[id] })),
+];
+
+/** Heading props of one method section. O(methods), seven. */
+const head = (id: MethodId): { id: MethodId; index: number; title: string; method: string } => ({
+  id,
+  index: METHOD_ORDER.indexOf(id) + 1,
+  title: METHODS[id].label,
+  method: METHODS[id].method,
+});
 
 const DEMAND_ORDER: DemandCluster[] = ["hidden_gem", "community_favorite", "overpriced_hype", "niche"];
 
@@ -203,106 +221,6 @@ function find(insights: MarketInsight[], category: string, kind: string): Payloa
 
 /** THB with a real minus sign before the baht sign: −฿21,426, never ฿-21,426. */
 const signedTHB = (v: number): string => (v < 0 ? `−${formatTHB(-v)}` : formatTHB(v));
-
-/**
- * A formula or definition, in mono on a sunken block. It wraps (at spaces,
- * "·" included) instead of scrolling, so a phone shows the whole of it.
- */
-function Formula({ children }: { children: ReactNode }) {
-  return (
-    <p className="tabular border-2 border-border bg-surface-muted px-3 py-2 text-sm break-words whitespace-normal">
-      {/* Plain text breaks only between `formulaUnits` (each nowrap): Thai
-          words never split ("ต่ำ|สุด") and short math runs stay whole;
-          every character of the source is kept. */}
-      {typeof children === "string"
-        ? formulaUnits(children).map((unit, i) => (
-            <Fragment key={i}>
-              {i > 0 && " "}
-              <span className="whitespace-nowrap">{unit}</span>
-            </Fragment>
-          ))
-        : children}
-    </p>
-  );
-}
-
-/** A table wider than a phone: scrolls inside itself, with a visible cue below md. */
-function ScrollTable({ children }: { children: ReactNode }) {
-  return (
-    <div className="space-y-1">
-      <div className="overflow-x-auto">{children}</div>
-      <p className="text-xs text-subtle md:hidden" aria-hidden>
-        เลื่อนตารางไปทางขวาได้ →
-      </p>
-    </div>
-  );
-}
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="space-y-2">
-      <h3 className="display text-lg">{title}</h3>
-      <div className="max-w-3xl space-y-2 text-sm leading-relaxed">{children}</div>
-    </div>
-  );
-}
-
-/** One method: (ก) what it does, (ข) live chart, (ค) how to read it, (ง) what the result says. */
-function Method({
-  id,
-  index,
-  title,
-  subtitle,
-  what,
-  chart,
-  read,
-  result,
-}: {
-  id: string;
-  index: number;
-  title: string;
-  subtitle: string;
-  what: ReactNode;
-  chart: ReactNode;
-  read: ReactNode;
-  result: ReactNode;
-}) {
-  return (
-    // lg+: the header is sticky (~141 px), so anchors stop 160 px below the top.
-    <section id={id} className="scroll-mt-20 space-y-6 border-t-[3px] border-border pt-8 lg:scroll-mt-40">
-      <div>
-        <p className="tabular text-xs text-muted">วิธีที่ {index}</p>
-        <h2 className="display text-2xl sm:text-3xl">{title}</h2>
-        <p className="mt-1 text-sm text-muted">{subtitle}</p>
-      </div>
-      <Part title="วิธีนี้ทำอะไร">{what}</Part>
-      <div className="card min-w-0 space-y-3 p-4 sm:p-5">
-        <h3 className="display text-lg">กราฟจากข้อมูลล่าสุด</h3>
-        {chart}
-      </div>
-      <Part title="อ่านกราฟนี้อย่างไร">{read}</Part>
-      <Part title="ผลที่ได้บอกอะไร">{result}</Part>
-    </section>
-  );
-}
-
-/** Shown where a chart needs data the current payload does not have yet. */
-function NotYet({ what }: { what: string }) {
-  return (
-    <p className="border-2 border-border bg-surface-muted p-4 text-sm text-muted">
-      ยังไม่มีข้อมูล {what} ในผลการ train รอบนี้ กราฟจะขึ้นหลังระบบ train รอบถัดไป
-    </p>
-  );
-}
-
-/** Legacy text rules of payloads before 2026.11-v13, with Thai feature names. */
-function RulesText({ rules }: { rules: unknown }) {
-  return (
-    <pre className="max-h-80 overflow-auto border-2 border-border bg-surface-muted p-3 text-xs leading-relaxed text-muted">
-      {typeof rules === "string" ? translateRules(rules) : "–"}
-    </pre>
-  );
-}
 
 /** How to read the legacy text rules (shown instead of the box-and-line text). */
 const RULES_READ =
@@ -489,41 +407,163 @@ export default async function MlPage() {
   });
   const linkageExample = linkageRows.find((r) => r.chosen);
 
+  // ---- Plain-language summaries (SPEC round 23): every figure is read from
+  // the payloads or the live queries above, none is written into the copy.
+  // The first category whose payload has a slope: the summary never prints a missing number.
+  const firstSlr = slr.find((s) => opt(s.p.slope_thb_per_unit) !== null) ?? null;
+  const mapes = mlr.map((m) => opt(m.p.mape_cv)).filter((v): v is number => v !== null);
+  const mapeRange = mapes.length > 0 ? { low: Math.min(...mapes), high: Math.max(...mapes) } : null;
+  const leafCounts = tier.map((t) => opt(t.p.leaves)).filter((v): v is number => v !== null);
+  const leafRange = leafCounts.length > 0 ? { low: Math.min(...leafCounts), high: Math.max(...leafCounts) } : null;
+  const liveLabelled = segmentSizes.reduce((sum, s) => sum + s.live, 0);
+  const wardAgreement =
+    opt(ward?.ari_vs_kmeans) === null ? null : num(ward?.ari_vs_kmeans) >= 0.8 ? "มาก" : num(ward?.ari_vs_kmeans) >= 0.5 ? "ปานกลาง" : "น้อย";
+  const listed = coverage.reduce((sum, c) => sum + c.listings, 0);
+  const linked = coverage.reduce((sum, c) => sum + c.linked, 0);
+  const notTrained = "ยังไม่มีผลของวิธีนี้ในการ train รอบนี้";
+
+  // The 1-minute overview: shopper's question → method → what the site shows.
+  const overview: Record<MethodId, { question: string; seen: string }> = {
+    slr: { question: "สเปกเพิ่มขึ้นหนึ่งหน่วย ต้องจ่ายเพิ่มเท่าไร", seen: "ประโยคราคาต่อสเปกในหน้าภาพรวมตลาด" },
+    mlr: { question: "ชิ้นนี้ควรราคาเท่าไร ถูกหรือแพงกว่าตลาด", seen: "ราคายุติธรรม และ Deal Score" },
+    "tier-tree": { question: "สเปกข้อไหนแบ่งระดับราคาได้ชัด", seen: "แสดงเฉพาะหน้านี้ ไม่ได้ใช้คิดตัวเลขบนหน้าอื่น" },
+    kmeans: { question: "รุ่นไหนขายดีจริง รุ่นไหนแค่คนดูเยอะ", seen: "ป้ายกลุ่มความต้องการ และตัวกรองกลุ่มในหน้าแรก" },
+    ward: { question: "กลุ่มที่จัดได้เชื่อได้แค่ไหน", seen: "ไม่แสดงบนหน้าอื่น ใช้ตรวจซ้ำกลุ่มความต้องการ" },
+    "timing-tree": {
+      question: "ควรซื้อเลยหรือรอก่อน",
+      seen: treeInUse
+        ? "ป้าย ซื้อเลย / รอก่อน / ราคาเหมาะสม"
+        : "ยังไม่ใช้กับป้ายบนเว็บ ป้ายตอนนี้มาจากกฎของ Deal Score",
+    },
+    linkage: { question: "สินค้าต่างร้านเป็นรุ่นเดียวกันหรือไม่", seen: "การเทียบราคาหลายร้านของรุ่นเดียวกัน" },
+  };
+
+  const glossary: { term: string; meaning: string }[] = [
+    { term: "รายการ", meaning: "สินค้าหนึ่งชิ้นในร้านหนึ่ง" },
+    { term: "รุ่น", meaning: "รุ่นสินค้าที่อาจขายหลายร้าน หนึ่งรุ่นจึงมีได้หลายรายการ" },
+    { term: "ราคายุติธรรม", meaning: "ราคาที่ระบบประเมินจากสเปกของสินค้า ว่าของสเปกนี้ตลาดขายกันราวเท่าไร" },
+    {
+      term: "Deal Score",
+      meaning: "คะแนน 0–100 ที่เทียบราคาจริงกับราคายุติธรรม โดย 50 คือเท่าราคายุติธรรม และยิ่งสูงยิ่งถูกกว่าตลาด",
+    },
+    {
+      term: "ช่วงคลาดเคลื่อน ±",
+      meaning: `ช่วงรอบราคายุติธรรมที่ราคาควรอยู่${intervalPct !== null ? `ด้วยความมั่นใจ ${intervalPct}%` : ""} ซึ่งส่วนต่างที่ยังอยู่ในช่วงนี้ยังสรุปไม่ได้ว่าถูกหรือแพงกว่าตลาดจริง`,
+    },
+    {
+      term: "กลุ่มความต้องการ",
+      meaning: `ป้ายที่บอกว่ารุ่นนั้นมีคนเข้าดูและขายได้มากน้อยแค่ไหน เช่น “${CLUSTER_LABELS.community_favorite.label}”`,
+    },
+  ];
+
+  // Reading notes shared by every category tab of a chart (one sentence per item).
+  const fitRead: ReactNode[] = [
+    "แกนนอนคือราคายุติธรรม แกนตั้งคือราคาจริง และจุดหนึ่งจุดคือสินค้าหนึ่งรายการ",
+    <>
+      จุดบนเส้นทึบ y = x คือราคาจริงเท่าราคายุติธรรม <span className="font-semibold">จุดใต้เส้นคือถูกกว่าตลาด</span>{" "}
+      ส่วนจุดเหนือเส้นคือแพงกว่า
+    </>,
+    gapPct !== null && `จุดที่เลยเส้นประออกไปคือห่างเกิน ${gapPct}% ซึ่งระบบถือว่าโมเดลประเมินรุ่นนั้นไม่แน่นอน`,
+  ];
+  const effectRead: ReactNode[] = [
+    "แถบทึบไปทางขวาคือฟีเจอร์นั้นสูงขึ้นแล้วราคาแพงขึ้น ส่วนแถบกลวงไปทางซ้ายคือทำให้ถูกลง",
+    "ตัวเลขคือ % ที่ราคาเปลี่ยนเมื่อฟีเจอร์เพิ่ม 1 SD (ส่วนเบี่ยงเบนมาตรฐาน คือระยะห่างจากค่าเฉลี่ยตามปกติของฟีเจอร์นั้น)",
+    "“ไม่ระบุ…” คือตัวบอกว่าชื่อสินค้าไม่ได้บอกสเปกนั้น",
+  ];
+
   return (
     <div className="space-y-12">
-      <section className="space-y-4">
+      <section className="space-y-6">
         <div className="space-y-2">
           <h1 className="display text-4xl sm:text-5xl">เบื้องหลัง ML</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-muted">
-            โมเดล Machine Learning ทุกตัวที่อยู่เบื้องหลังราคายุติธรรม Deal Score กลุ่มความต้องการ และป้ายซื้อเลย / รอก่อน
-            แต่ละหัวข้อบอกว่าวิธีนั้นทำอะไร แสดงกราฟจากข้อมูลจริงล่าสุด วิธีอ่านกราฟ และผลที่ได้ · ตัวเลขทุกตัวมาจากการ train
-            ล่าสุด {formatDateTime(computedAt)}
+            หน้านี้อธิบายโมเดล Machine Learning ทุกตัวที่อยู่เบื้องหลังราคายุติธรรม Deal Score กลุ่มความต้องการ และป้ายซื้อเลย /
+            รอก่อน แต่ละหัวข้อเริ่มด้วยสรุปสั้น ตามด้วยกราฟจากข้อมูลจริงพร้อมวิธีอ่าน ส่วนสมการและตัวเลขเชิงสถิติอยู่ใน
+            “รายละเอียดเชิงเทคนิค” ท้ายหัวข้อ
+          </p>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted">
+            ตัวเลขทุกตัวมาจากการ train (การให้โมเดลเรียนจากข้อมูล) ล่าสุด {formatDateTime(computedAt)}
           </p>
         </div>
-        <nav aria-label="ไปที่หัวข้อ" className="flex flex-wrap gap-2">
-          {SECTIONS.map((x) => (
-            <a
-              key={x.id}
-              href={`#${x.id}`}
-              className="inline-flex min-h-11 items-center border-2 border-border bg-surface px-3 text-sm font-medium hover:bg-foreground hover:text-background"
-            >
-              {x.label}
-            </a>
-          ))}
-        </nav>
-        <p className="text-xs text-muted">
-          สรุปสำหรับผู้ซื้ออยู่ที่{" "}
-          <Link href="/insights" className="link">
-            ภาพรวมตลาด
-          </Link>
-        </p>
+
+        <div className="card space-y-3 p-4 sm:p-5">
+          <h2 className="display text-2xl">อ่านจบใน 1 นาที</h2>
+          <p className="max-w-3xl text-sm leading-relaxed">
+            เว็บนี้ใช้ {METHOD_ORDER.length} วิธี แต่ละวิธีตอบคำถามของคนซื้อหนึ่งข้อ กดที่คำถามเพื่อไปหัวข้อของวิธีนั้น
+          </p>
+          <div
+            aria-hidden
+            className="hidden gap-x-4 text-xs font-medium text-muted md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,5fr)]"
+          >
+            <span>คำถามของคนซื้อ</span>
+            <span>วิธีที่ใช้</span>
+            <span>สิ่งที่เห็นบนเว็บ</span>
+          </div>
+          <ol>
+            {METHOD_ORDER.map((id) => (
+              <li
+                key={id}
+                className="grid gap-x-4 gap-y-0.5 border-t-2 border-border py-2 text-sm md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,5fr)] md:items-center"
+              >
+                <a href={`#${id}`} className="link flex min-h-11 items-center font-semibold">
+                  {overview[id].question}
+                </a>
+                <span>
+                  <span className="text-xs text-muted md:sr-only">วิธีที่ใช้: </span>
+                  {METHODS[id].method}
+                </span>
+                <span>
+                  <span className="text-xs text-muted md:sr-only">สิ่งที่เห็นบนเว็บ: </span>
+                  {overview[id].seen}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div className="space-y-2">
+          <h2 className="display text-2xl">คำที่ใช้ในหน้านี้</h2>
+          <dl className="grid max-w-5xl gap-x-6 gap-y-2 text-sm leading-relaxed md:grid-cols-2">
+            {glossary.map((g) => (
+              <div key={g.term} className="border-l-[3px] border-border pl-3">
+                <dt className="font-semibold">{g.term}</dt>
+                <dd>{g.meaning}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        <div className="space-y-2">
+          <h2 className="display text-2xl">ไปที่หัวข้อ</h2>
+          <nav aria-label="ไปที่หัวข้อ" className="flex flex-wrap gap-2">
+            {SECTIONS.map((x) => (
+              <a
+                key={x.id}
+                href={`#${x.id}`}
+                className="group inline-flex min-h-11 flex-col justify-center border-2 border-border bg-surface px-3 py-1 text-sm font-medium hover:bg-foreground hover:text-background"
+              >
+                <span>{x.label}</span>
+                {x.method !== null && <span className="text-xs font-normal text-muted group-hover:text-background">{x.method}</span>}
+              </a>
+            ))}
+          </nav>
+          <p className="text-xs text-muted">
+            สรุปสำหรับผู้ซื้ออยู่ที่{" "}
+            <Link href="/insights" className="link">
+              ภาพรวมตลาด
+            </Link>
+          </p>
+        </div>
       </section>
 
       <section id="data" className="scroll-mt-20 space-y-4 lg:scroll-mt-40">
         <h2 className="display text-2xl sm:text-3xl">ข้อมูลที่ใช้</h2>
         <p className="max-w-3xl text-sm leading-relaxed">
-          ระบบเก็บราคาจากหน้าเว็บของแต่ละร้านอัตโนมัติ แล้วจับคู่สินค้าแต่ละรายการเข้ากับรุ่นมาตรฐาน (หัวข้อสุดท้าย)
-          ทุกโมเดลข้างล่างเรียนจากข้อมูลชุดนี้ · “รายการ” คือสินค้าหนึ่งชิ้นในร้านหนึ่ง ส่วน “รุ่น” คือรุ่นสินค้าที่อาจขายหลายร้าน
+          ระบบเก็บราคาจากหน้าเว็บของแต่ละร้านอัตโนมัติ แล้วจับคู่สินค้าแต่ละรายการเข้ากับรุ่นมาตรฐาน (ดูหัวข้อ{" "}
+          <a href="#linkage" className="link">
+            {METHODS.linkage.label}
+          </a>
+          ) ทุกโมเดลข้างล่างเรียนจากข้อมูลชุดนี้
         </p>
         <div className="card min-w-0 p-4 sm:p-5">
           <ScrollTable>
@@ -561,24 +601,34 @@ export default async function MlPage() {
 
       {/* ------------------------------------------------ A. SLR */}
       <Method
-        id="slr"
-        index={1}
-        title="Simple Linear Regression"
-        subtitle="ราคาเพิ่มขึ้นเท่าไรต่อสเปกหนึ่งหน่วย"
-        what={
-          <>
-            <p>
-              ลากเส้นตรงหนึ่งเส้นผ่านกลุ่มจุด (ราคา, สเปกหลัก) ให้ใกล้ทุกจุดที่สุด โดยทำให้ผลรวมของระยะห่างยกกำลังสองน้อยที่สุด
-              (Ordinary Least Squares หรือ OLS) ความชันของเส้นคือราคาที่เพิ่มขึ้นเมื่อสเปกเพิ่มหนึ่งหน่วย
-            </p>
-            <Formula>{FORMULAS.slr}</Formula>
-            <p className="text-xs text-muted">
-              ŷ = ราคาที่เส้นทำนาย, x = สเปก (เช่น GB), β₁ = ความชัน (บาทต่อหน่วย), β₀ = จุดตัดแกน (ราคาเมื่อ x = 0)
-            </p>
-          </>
+        {...head("slr")}
+        summary={
+          <Summary
+            question={`สเปกหลักเพิ่มขึ้นหนึ่งหน่วย (เช่น ${AXIS.gpu.name} 1 ${AXIS.gpu.unit}) ราคาเพิ่มขึ้นเฉลี่ยเท่าไร`}
+            where={
+              <>
+                ประโยคราคาต่อสเปกของแต่ละหมวด ในหน้าภาพรวมตลาด หัวข้อ{" "}
+                <Link href="/insights#ladder" className="link">
+                  งบเท่านี้ได้สเปกแค่ไหน
+                </Link>
+              </>
+            }
+            latest={
+              firstSlr ? (
+                <>
+                  {CATEGORY_LABELS[firstSlr.c]}: {AXIS[firstSlr.c].name} เพิ่ม 1 {AXIS[firstSlr.c].unit} ราคาเพิ่มเฉลี่ย{" "}
+                  <span className="tabular font-semibold">{formatTHB(Math.round(num(firstSlr.p.slope_thb_per_unit)))}</span>{" "}
+                  (หมวดอื่นอยู่ในแท็บของกราฟข้างล่าง)
+                </>
+              ) : (
+                notTrained
+              )
+            }
+          />
         }
-        chart={
-          slr.length > 0 ? (
+      >
+        <Figure title="กราฟ: ราคาเทียบสเปกหลักของแต่ละหมวด">
+          {slr.length > 0 ? (
             <CategoryTabs
               label="เลือกหมวดของกราฟ Simple Linear Regression"
               panels={slr.map(({ c, p, points: pts }) => ({
@@ -586,11 +636,11 @@ export default async function MlPage() {
                 label: CATEGORY_LABELS[c],
                 content: (
                   <div className="space-y-2">
-                    <Formula>
-                      ราคา = {signedTHB(Math.round(num(p.intercept_thb)))} {num(p.slope_thb_per_unit) < 0 ? "−" : "+"}{" "}
-                      {formatTHB(Math.abs(Math.round(num(p.slope_thb_per_unit))))} ×{" "}
-                      {AXIS[c].name} · R² = {fixed(p.r2)} · n = {count(p.n)}
-                    </Formula>
+                    <p className="text-sm">
+                      {AXIS[c].name} เพิ่ม 1 {AXIS[c].unit} ราคาเพิ่มเฉลี่ย{" "}
+                      <span className="tabular font-semibold">{formatTHB(Math.round(num(p.slope_thb_per_unit)))}</span> (เส้นลากจากสินค้า{" "}
+                      <span className="tabular">{count(p.n)}</span> รายการ)
+                    </p>
                     <SpecScatter
                       points={pts}
                       slope={num(p.slope_thb_per_unit)}
@@ -605,28 +655,51 @@ export default async function MlPage() {
             />
           ) : (
             <NotYet what="Simple Linear Regression" />
-          )
-        }
-        read={
-          <>
+          )}
+          <ReadNote
+            items={[
+              "แกนนอนคือสเปก แกนตั้งคือราคา และสี่เหลี่ยมกลวงหนึ่งจุดคือสินค้าหนึ่งรายการที่ขายอยู่ตอนนี้",
+              "เส้นทึบหนาคือเส้นที่โมเดลลากได้: จุดที่อยู่ใต้เส้นคือได้สเปกเท่ากันในราคาต่ำกว่าเส้น ส่วนจุดเหนือเส้นคือแพงกว่าที่เส้นคาด",
+              "ชี้หรือแตะจุดเพื่อดูชื่อรุ่น",
+            ]}
+          />
+          {slrExample && (
+            <Example>
+              <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[slrExample.c]}):</span>{" "}
+              {slrExample.point.model} มี {AXIS[slrExample.c].name} {slrExample.point.x.toLocaleString("th-TH")}{" "}
+              {AXIS[slrExample.c].unit} ราคา <span className="tabular">{formatTHB(slrExample.point.price)}</span> ส่วนเส้นทำนายไว้{" "}
+              <span className="tabular">{formatTHB(Math.round(slrExample.predicted))}</span> จุดนี้จึงอยู่
+              {slrExample.point.price < slrExample.predicted ? "ใต้" : "เหนือ"}เส้น{" "}
+              <span className="tabular">{formatTHB(Math.round(Math.abs(slrExample.point.price - slrExample.predicted)))}</span>
+            </Example>
+          )}
+        </Figure>
+        <Tech contents="สมการ นิยามสัญลักษณ์ สมการที่ได้ของแต่ละหมวด ตารางสัมประสิทธิ์ และข้อจำกัด">
+          <Part title="วิธีนี้ทำอะไร">
             <p>
-              แกนนอนคือสเปก แกนตั้งคือราคา สี่เหลี่ยมกลวงหนึ่งจุดคือสินค้าหนึ่งรายการที่ขายอยู่ตอนนี้ เส้นทึบหนาคือเส้นที่โมเดลลากได้
-              จุดที่อยู่ใต้เส้นคือได้สเปกเท่ากันในราคาต่ำกว่าเส้น ส่วนจุดเหนือเส้นคือแพงกว่าที่เส้นคาด ชี้หรือแตะจุดเพื่อดูชื่อรุ่น
+              ลากเส้นตรงหนึ่งเส้นผ่านกลุ่มจุด (ราคา, สเปกหลัก) ให้ใกล้ทุกจุดที่สุด โดยทำให้ผลรวมของระยะห่างยกกำลังสองน้อยที่สุด
+              (Ordinary Least Squares หรือ OLS) ความชันของเส้นคือราคาที่เพิ่มขึ้นเมื่อสเปกเพิ่มหนึ่งหน่วย
             </p>
-            {slrExample && (
-              <p>
-                <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[slrExample.c]}):</span>{" "}
-                {slrExample.point.model} มี {AXIS[slrExample.c].name} {slrExample.point.x.toLocaleString("th-TH")}{" "}
-                {AXIS[slrExample.c].unit} ราคา <span className="tabular">{formatTHB(slrExample.point.price)}</span> ส่วนเส้นทำนายไว้{" "}
-                <span className="tabular">{formatTHB(Math.round(slrExample.predicted))}</span> จุดนี้จึงอยู่
-                {slrExample.point.price < slrExample.predicted ? "ใต้" : "เหนือ"}เส้น{" "}
-                <span className="tabular">{formatTHB(Math.round(Math.abs(slrExample.point.price - slrExample.predicted)))}</span>
-              </p>
-            )}
-          </>
-        }
-        result={
-          <>
+            <Formula>{FORMULAS.slr}</Formula>
+            <p className="text-xs text-muted">
+              ŷ = ราคาที่เส้นทำนาย, x = สเปก (เช่น GB), β₁ = ความชัน (บาทต่อหน่วย), β₀ = จุดตัดแกน (ราคาเมื่อ x = 0)
+            </p>
+          </Part>
+          {slr.length > 0 && (
+            <Part title="สมการที่ได้ของแต่ละหมวด">
+              {slr.map(({ c, p }) => (
+                <div key={c} className="space-y-1">
+                  <p className="font-semibold">{CATEGORY_LABELS[c]}</p>
+                  <Formula>
+                    ราคา = {signedTHB(Math.round(num(p.intercept_thb)))} {num(p.slope_thb_per_unit) < 0 ? "−" : "+"}{" "}
+                    {formatTHB(Math.abs(Math.round(num(p.slope_thb_per_unit))))} ×{" "}
+                    {AXIS[c].name} · R² = {fixed(p.r2)} · n = {count(p.n)}
+                  </Formula>
+                </div>
+              ))}
+            </Part>
+          )}
+          <Part title="ผลที่ได้บอกอะไร">
             <p>
               R² (สัมประสิทธิ์การตัดสินใจ) บอกว่าเส้นอธิบายความต่างของราคาได้กี่ส่วน จาก 0 (อธิบายไม่ได้เลย) ถึง 1 (จุดอยู่บนเส้นพอดี)
             </p>
@@ -677,71 +750,81 @@ export default async function MlPage() {
                 </tbody>
               </table>
             </ScrollTable>
-          </>
-        }
-      />
+          </Part>
+        </Tech>
+      </Method>
 
       {/* ------------------------------------------------ B. MLR */}
       <Method
-        id="mlr"
-        index={2}
-        title="Multiple Linear Regression"
-        subtitle="ราคายุติธรรมและ Deal Score"
-        what={
-          <>
-            <p>
-              เหมือนหัวข้อก่อน แต่ใช้สเปกหลายตัวพร้อมกัน (เช่น VRAM ระดับชิป ปีที่ออก และแบรนด์
-              {demandFits.length > 0 && (
+        {...head("mlr")}
+        summary={
+          <Summary
+            question="สินค้าสเปกนี้ควรราคาเท่าไร และราคาที่ร้านตั้งถูกหรือแพงกว่านั้นแค่ไหน"
+            where={
+              <>
+                ราคายุติธรรม และ Deal Score บนการ์ดสินค้าใน
+                <Link href="/" className="link">
+                  หน้าแรก
+                </Link>{" "}
+                และในหน้าสินค้าทุกรุ่น รวมถึงหัวข้อ{" "}
+                <Link href="/insights#drivers" className="link">
+                  อะไรทำให้ราคาแพงขึ้น
+                </Link>{" "}
+                ในหน้าภาพรวมตลาด
+              </>
+            }
+            latest={
+              mapeRange ? (
                 <>
-                  {" "}
-                  ส่วนหมวด{demandFits.map((m) => CATEGORY_LABELS[m.c]).join(" / ")} ใช้{demandLabels.join("และ")}ด้วย
+                  ราคายุติธรรมคลาดจากราคาจริงเฉลี่ย{" "}
+                  <span className="tabular font-semibold">
+                    {pct(mapeRange.low) === pct(mapeRange.high) ? pct(mapeRange.low) : `${pct(mapeRange.low)} ถึง ${pct(mapeRange.high)}`}
+                  </span>
+                  {pct(mapeRange.low) !== pct(mapeRange.high) && " แล้วแต่หมวดสินค้า"}
                 </>
-              )}
-              ) ทำนาย log(ราคา) ผลที่ได้คือ <span className="font-semibold">ราคายุติธรรม</span> ของสเปกนั้น
-              แล้วเทียบกับราคาจริงเพื่อให้ <span className="font-semibold">Deal Score</span>
-            </p>
-            <Formula>{FORMULAS.mlr}</Formula>
-            <Formula>{FORMULAS.dealScore}</Formula>
-            <p className="text-xs text-muted">
-              ใช้ log เพราะราคาเพิ่มเป็นสัดส่วน (เช่น +20%) มากกว่าเป็นจำนวนบาทคงที่ · residual คือส่วนต่างระหว่างราคาจริงกับราคาที่โมเดลคาด ·
-              s = ขนาดความคลาดเคลื่อนทั่วไปของโมเดล, h = leverage (สเปกนี้ห่างจากข้อมูลที่โมเดลเคยเห็นแค่ไหน), Φ = ฟังก์ชันสะสมของการแจกแจงปกติ ·
-              Deal Score 50 = เท่าราคายุติธรรม, ยิ่งสูงยิ่งถูกกว่าตลาด · ราคายุติธรรมของแต่ละรุ่นคิดจากโมเดลที่ไม่เคยเห็นรุ่นนั้น
-              (cross-validation แบบแบ่งตามรุ่น) จึงไม่ลอกราคาของตัวเอง
-            </p>
-          </>
+              ) : (
+                notTrained
+              )
+            }
+          />
         }
-        chart={
-          mlr.length > 0 ? (
+      >
+        <Figure title="กราฟ: ราคาจริงเทียบราคายุติธรรม และสิ่งที่ทำให้ราคาต่างกัน">
+          {mlr.length > 0 ? (
             <CategoryTabs
               label="เลือกหมวดของกราฟ Multiple Linear Regression"
               panels={mlr.map(({ c, p, points: pts, bins, inputs }) => ({
                 id: c,
                 label: CATEGORY_LABELS[c],
                 content: (
-                  <div className="space-y-5">
-                    <p className="tabular text-xs text-muted">
-                      R²(cv) {fixed(p.r2_cv)} · MAPE {pct(p.mape_cv, 1)} · n = {count(p.n)}
-                    </p>
-                    {inputs.specs.length > 0 && (
-                      <p className="text-sm">
-                        <span className="font-semibold">ฟีเจอร์ที่ใช้:</span> {inputs.specs.join(" · ")}
-                        {inputs.demand.length > 0 ? (
-                          <> · ข้อมูลฝั่งคนซื้อ: {inputs.demand.join(" · ")}</>
-                        ) : (
-                          <> · ไม่ใช้ยอดเข้าชมหรือยอดขาย ราคายุติธรรมคิดจากสเปกอย่างเดียว</>
-                        )}
-                        {inputs.pricesUnlocked === false && (
-                          <>
-                            {" "}
-                            · ไม่คิดส่วนเพิ่มของรุ่นปลดล็อก (K / X) รุ่น K / X จึงได้ราคายุติธรรมเท่ารุ่นที่ล็อกซึ่งสเปกอื่นเท่ากัน
-                          </>
-                        )}
-                        {/* 2026.11-v19+: Threadripper is listed but left out of the fit. */}
-                        {workstationExcluded(p) > 0 && <> · {workstationNote(workstationExcluded(p))}</>}
-                      </p>
-                    )}
+                  <div className="space-y-6">
+                    <ul className="max-w-3xl list-outside list-disc space-y-1 pl-5 text-sm leading-relaxed">
+                      <li>
+                        ราคายุติธรรมของหมวดนี้คลาดจากราคาจริงเฉลี่ย <span className="tabular font-semibold">{pct(p.mape_cv, 1)}</span>{" "}
+                        โดยเรียนจากสินค้า <span className="tabular">{count(p.n)}</span> รายการ
+                      </li>
+                      {inputs.specs.length > 0 && (
+                        <>
+                          <li>
+                            <span className="font-semibold">ฟีเจอร์ที่ใช้</span> (ข้อมูลที่โมเดลใช้คิดราคา): {inputs.specs.join(" · ")}
+                          </li>
+                          <li>
+                            {inputs.demand.length > 0 ? (
+                              <>ข้อมูลฝั่งคนซื้อ: {inputs.demand.join(" · ")}</>
+                            ) : (
+                              <>ไม่ใช้ยอดเข้าชมหรือยอดขาย ราคายุติธรรมคิดจากสเปกอย่างเดียว</>
+                            )}
+                          </li>
+                          {inputs.pricesUnlocked === false && (
+                            <li>ไม่คิดส่วนเพิ่มของรุ่นปลดล็อก (K / X) รุ่น K / X จึงได้ราคายุติธรรมเท่ารุ่นที่ล็อกซึ่งสเปกอื่นเท่ากัน</li>
+                          )}
+                          {/* 2026.11-v19+: Threadripper is listed but left out of the fit. */}
+                          {workstationExcluded(p) > 0 && <li>{workstationNote(workstationExcluded(p))}</li>}
+                        </>
+                      )}
+                    </ul>
                     <div className="space-y-2">
-                      <h4 className="text-sm font-semibold">ราคาจริงเทียบราคายุติธรรม</h4>
+                      <h4 className="text-sm font-semibold">กราฟที่ 1: ราคาจริงเทียบราคายุติธรรม</h4>
                       {pts.length > 0 ? (
                         <>
                           <FitScatter
@@ -777,13 +860,23 @@ export default async function MlPage() {
                               {num(p.n) > pts.length ? " (สุ่มมาจากทั้งหมด)" : ""}
                             </span>
                           </p>
+                          <ReadNote items={fitRead} />
+                          {mlrExample && c === mlrExample.c && (
+                            <Example>
+                              <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[mlrExample.c]}):</span> {mlrExample.point[2]} ราคาจริง{" "}
+                              <span className="tabular">{formatTHB(mlrExample.point[0])}</span> ราคายุติธรรม{" "}
+                              <span className="tabular">{formatTHB(mlrExample.point[1])}</span> จุดจึงอยู่
+                              {mlrExample.gap < 0 ? "ใต้" : "เหนือ"}เส้น y = x คือ{mlrExample.gap < 0 ? "ถูกกว่า" : "แพงกว่า"}ราคายุติธรรม{" "}
+                              <span className="tabular">{Math.round(Math.abs(mlrExample.gap) * 100)}%</span>
+                            </Example>
+                          )}
                         </>
                       ) : (
                         <NotYet what="จุดราคาจริงเทียบราคายุติธรรม" />
                       )}
                     </div>
                     <div className="space-y-2">
-                      <h4 className="text-sm font-semibold">จำนวนรายการตามส่วนต่างจากราคายุติธรรม (residual)</h4>
+                      <h4 className="text-sm font-semibold">กราฟที่ 2: จำนวนรายการตามส่วนต่างจากราคายุติธรรม (residual)</h4>
                       {bins ? (
                         <>
                           <ResidualHistogram
@@ -791,20 +884,34 @@ export default async function MlPage() {
                             gap={opt(p.uncertain_gap)}
                             label={`histogram ส่วนต่างจากราคายุติธรรมของ ${CATEGORY_LABELS[c]}`}
                           />
-                          {bins.below + bins.above > 0 && (
-                            <p className="text-xs text-muted">
-                              แท่งริมซ้าย / ขวารวม {bins.below} / {bins.above} รายการที่ห่างเกิน{" "}
-                              {Math.round(Math.abs(bins.edges[0]) * 100)}%
-                            </p>
-                          )}
+                          <ReadNote
+                            items={[
+                              <>
+                                แต่ละแท่งนับจำนวนรายการที่ส่วนต่างตกในช่วงนั้น
+                                {binWidth !== null && <> (ช่วงละ {binWidth}%)</>}
+                              </>,
+                              <>
+                                เส้นทึบกลางคือ 0%{gapPct !== null && <> เส้นประคือ ±{gapPct}%</>}
+                                {bins.below + bins.above > 0 && (
+                                  <>
+                                    {" "}
+                                    และแท่งริมซ้าย / ขวารวม {bins.below} / {bins.above} รายการที่ห่างเกิน{" "}
+                                    {Math.round(Math.abs(bins.edges[0]) * 100)}%
+                                  </>
+                                )}
+                              </>,
+                              "ถ้าโมเดลดี แท่งจะสูงสุดใกล้ 0 และลาดลงสองข้างเท่า ๆ กัน",
+                            ]}
+                          />
                         </>
                       ) : (
                         <NotYet what="histogram ของ residual" />
                       )}
                     </div>
                     <div className="space-y-2">
-                      <h4 className="text-sm font-semibold">ผลของแต่ละฟีเจอร์ต่อราคา (% ต่อ 1 SD)</h4>
+                      <h4 className="text-sm font-semibold">กราฟที่ 3: ผลของแต่ละฟีเจอร์ต่อราคา</h4>
                       <EffectBars effects={(p.coefficients as Coefficient[]) ?? []} />
+                      <ReadNote items={effectRead} />
                     </div>
                   </div>
                 ),
@@ -812,10 +919,31 @@ export default async function MlPage() {
             />
           ) : (
             <NotYet what="Multiple Linear Regression" />
-          )
-        }
-        read={
-          <>
+          )}
+        </Figure>
+        <Tech contents="สมการ นิยามสัญลักษณ์ ความแม่นของแต่ละหมวด การตรวจสมมติฐาน (VIF / Jarque–Bera / Breusch–Pagan) รุ่นพี่น้องกลับด้าน การตรวจกับราคาตลาด ค่า β ทุกตัว และข้อจำกัด">
+          <Part title="วิธีนี้ทำอะไร">
+            <p>
+              เหมือนหัวข้อก่อน แต่ใช้สเปกหลายตัวพร้อมกัน (เช่น VRAM ระดับชิป ปีที่ออก และแบรนด์
+              {demandFits.length > 0 && (
+                <>
+                  {" "}
+                  ส่วนหมวด{demandFits.map((m) => CATEGORY_LABELS[m.c]).join(" / ")} ใช้{demandLabels.join("และ")}ด้วย
+                </>
+              )}
+              ) ทำนาย log(ราคา) ผลที่ได้คือ <span className="font-semibold">ราคายุติธรรม</span> ของสเปกนั้น
+              แล้วเทียบกับราคาจริงเพื่อให้ <span className="font-semibold">Deal Score</span>
+            </p>
+            <Formula>{FORMULAS.mlr}</Formula>
+            <Formula>{FORMULAS.dealScore}</Formula>
+            <p className="text-xs text-muted">
+              ใช้ log เพราะราคาเพิ่มเป็นสัดส่วน (เช่น +20%) มากกว่าเป็นจำนวนบาทคงที่ · residual คือส่วนต่างระหว่างราคาจริงกับราคาที่โมเดลคาด ·
+              s = ขนาดความคลาดเคลื่อนทั่วไปของโมเดล, h = leverage (สเปกนี้ห่างจากข้อมูลที่โมเดลเคยเห็นแค่ไหน), Φ = ฟังก์ชันสะสมของการแจกแจงปกติ ·
+              Deal Score 50 = เท่าราคายุติธรรม, ยิ่งสูงยิ่งถูกกว่าตลาด · ราคายุติธรรมของแต่ละรุ่นคิดจากโมเดลที่ไม่เคยเห็นรุ่นนั้น
+              (cross-validation แบบแบ่งตามรุ่น) จึงไม่ลอกราคาของตัวเอง
+            </p>
+          </Part>
+          <Part title="อ่านกราฟแบบละเอียด">
             <p>
               <span className="font-semibold">กราฟจุด:</span> แกนนอนคือราคายุติธรรม แกนตั้งคือราคาจริง ทั้งสองแกนเป็นสเกล log
               (ระยะเท่ากันหมายถึงคูณเท่ากัน เช่น ฿1k → ฿10k ยาวเท่า ฿10k → ฿100k) จุดบนเส้นทึบ y = x
@@ -836,23 +964,12 @@ export default async function MlPage() {
               ถ้าโมเดลดี แท่งจะสูงสุดใกล้ 0 และลาดลงสองข้างเท่า ๆ กัน
             </p>
             <p>
-              <span className="font-semibold">แถบผลของฟีเจอร์:</span> แถบทึบไปทางขวา = ฟีเจอร์นั้นสูงขึ้นแล้วราคาแพงขึ้น
+              <span className="font-semibold">แถบผลของฟีเจอร์ (% ต่อ 1 SD):</span> แถบทึบไปทางขวา = ฟีเจอร์นั้นสูงขึ้นแล้วราคาแพงขึ้น
               แถบกลวงไปทางซ้าย = ทำให้ถูกลง ตัวเลขคือ % ที่ราคาเปลี่ยนเมื่อฟีเจอร์เพิ่ม 1 SD (ส่วนเบี่ยงเบนมาตรฐาน
               คือระยะห่างจากค่าเฉลี่ยตามปกติของฟีเจอร์นั้น) · “ไม่ระบุ…” คือตัวบอกว่าชื่อสินค้าไม่ได้บอกสเปกนั้น
             </p>
-            {mlrExample && (
-              <p>
-                <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[mlrExample.c]}):</span> {mlrExample.point[2]} ราคาจริง{" "}
-                <span className="tabular">{formatTHB(mlrExample.point[0])}</span> ราคายุติธรรม{" "}
-                <span className="tabular">{formatTHB(mlrExample.point[1])}</span> จุดจึงอยู่
-                {mlrExample.gap < 0 ? "ใต้" : "เหนือ"}เส้น y = x คือ{mlrExample.gap < 0 ? "ถูกกว่า" : "แพงกว่า"}ราคายุติธรรม{" "}
-                <span className="tabular">{Math.round(Math.abs(mlrExample.gap) * 100)}%</span>
-              </p>
-            )}
-          </>
-        }
-        result={
-          <>
+          </Part>
+          <Part title="ผลที่ได้บอกอะไร">
             <p>
               R²(cv) คือ R² ที่วัดแบบ cross-validation (แบ่งข้อมูลเป็น{cvFolds !== null ? ` ${cvFolds} ` : "หลาย"}ส่วน ให้โมเดลทำนายส่วนที่ไม่ได้ใช้ train) จึงบอกความแม่นกับรุ่นที่โมเดลไม่เคยเห็น
               · MAPE คือราคายุติธรรมคลาดจากราคาจริงเฉลี่ยกี่ % · ช่วงคลาดเคลื่อน ± คือครึ่งความกว้างของช่วงที่ราคาควรอยู่{intervalPct !== null ? ` ด้วยความมั่นใจ ${intervalPct}%` : ""}
@@ -869,9 +986,9 @@ export default async function MlPage() {
                   <li key={c} className="border-l-[3px] border-border pl-3">
                     <div className="font-semibold">{CATEGORY_LABELS[c]}</div>
                     <div>
-                      R²(cv) <span className="tabular">{fixed(p.r2_cv)}</span> · ราคายุติธรรมคลาดเฉลี่ย{" "}
-                      <span className="tabular">{pct(p.mape_cv, 0)}</span> · ช่วงคลาดเคลื่อนทั่วไป{" "}
-                      <span className="tabular">±{pct(p.error_pct_median, 0)}</span> · เรียนจาก{" "}
+                      R²(cv) <span className="tabular">{fixed(p.r2_cv)}</span> · ราคายุติธรรมคลาดเฉลี่ย (MAPE){" "}
+                      <span className="tabular">{pct(p.mape_cv, 1)}</span> · ช่วงคลาดเคลื่อนทั่วไป{" "}
+                      <span className="tabular">±{pct(p.error_pct_median, 0)}</span> · เรียนจาก n ={" "}
                       <span className="tabular">{count(p.n)}</span> รายการที่มีของ
                       {Number.isFinite(num(p.uncertain)) && (
                         <>
@@ -993,27 +1110,42 @@ export default async function MlPage() {
                 ))}
               </div>
             </details>
-          </>
-        }
-      />
+          </Part>
+        </Tech>
+      </Method>
 
       {/* ------------------------------------------------ C. Regression tree */}
       <Method
-        id="tier-tree"
-        index={3}
-        title="Regression Tree"
-        subtitle="แบ่งระดับราคาตามสเปก"
-        what={
-          <>
-            <p>
-              ถามคำถามใช่ / ไม่ใช่ทีละข้อ เช่น “VRAM ไม่เกิน 10 GB ไหม” แต่ละครั้งเลือกคำถามที่แบ่งสินค้าออกเป็นสองกลุ่มที่ราคาภายในกลุ่มใกล้กันที่สุด
-              (ผลรวมความคลาดเคลื่อนกำลังสองต่ำที่สุด) จำกัดจำนวนชั้นของคำถาม{maxDepth !== null && <> (max_depth = {maxDepth})</>} เพื่อไม่ให้จำข้อมูลมากเกินไป (overfitting)
-            </p>
-            <Formula>{FORMULAS.tierTree}</Formula>
-          </>
+        {...head("tier-tree")}
+        summary={
+          <Summary
+            question="สเปกข้อไหนแบ่งสินค้าออกเป็นระดับราคาได้ชัดที่สุด"
+            where={
+              <>
+                แสดงเฉพาะหน้านี้ ไม่ได้ใช้คิดตัวเลขบนหน้าอื่น ราคายุติธรรมยังมาจาก{" "}
+                <a href="#mlr" className="link">
+                  {METHODS.mlr.method}
+                </a>
+              </>
+            }
+            latest={
+              leafRange ? (
+                <>
+                  แบ่งสินค้าได้{" "}
+                  <span className="tabular font-semibold">
+                    {leafRange.low === leafRange.high ? count(leafRange.low) : `${count(leafRange.low)} ถึง ${count(leafRange.high)}`}
+                  </span>{" "}
+                  ระดับราคาต่อหมวด{maxDepth !== null && <> โดยถามคำถามต่อกันไม่เกิน {maxDepth} ชั้น</>}
+                </>
+              ) : (
+                notTrained
+              )
+            }
+          />
         }
-        chart={
-          tier.length > 0 ? (
+      >
+        <Figure title="กราฟ: ต้นไม้คำถามที่แบ่งระดับราคา">
+          {tier.length > 0 ? (
             <CategoryTabs
               label="เลือกหมวดของ Regression Tree"
               panels={tier.map(({ c, p, nodes }) => ({
@@ -1021,14 +1153,16 @@ export default async function MlPage() {
                 label: CATEGORY_LABELS[c],
                 content: (
                   <div className="space-y-2">
-                    <p className="tabular text-xs text-muted">
-                      R²(cv) {fixed(p.r2_cv)} · {String(p.leaves)} ใบ (ระดับราคา)
-                    </p>
+                    {opt(p.leaves) !== null && (
+                      <p className="text-sm">
+                        หมวดนี้แบ่งได้ <span className="tabular font-semibold">{count(p.leaves)}</span> ใบ (ระดับราคา)
+                      </p>
+                    )}
                     {workstationExcluded(p) > 0 && <p className="text-xs text-muted">{workstationNote(workstationExcluded(p))}</p>}
                     {nodes ? (
                       <TreeDiagram
                         nodes={nodes}
-                        label={`Regression Tree ของ ${CATEGORY_LABELS[c]}: ${String(p.leaves)} ใบ แต่ละใบบอกราคาทั่วไปของสินค้าที่ตอบคำถามแบบเดียวกัน`}
+                        label={`Regression Tree ของ ${CATEGORY_LABELS[c]}:${opt(p.leaves) !== null ? ` ${count(p.leaves)} ใบ` : ""} แต่ละใบบอกราคาทั่วไปของสินค้าที่ตอบคำถามแบบเดียวกัน`}
                         outline={treeOutline(nodes, priceLeafText)}
                       />
                     ) : (
@@ -1043,32 +1177,46 @@ export default async function MlPage() {
             />
           ) : (
             <NotYet what="Regression Tree" />
-          )
-        }
-        read={
-          <>
-            {tier.some((t) => t.nodes) ? (
+          )}
+          {tier.some((t) => t.nodes) ? (
+            <ReadNote
+              items={[
+                "อ่านจากบนลงล่าง: กล่องเทาคือคำถาม ตอบ “ใช่” เดินไปทางซ้าย ตอบ “ไม่ใช่” เดินไปทางขวา",
+                "กล่องขอบหนาล่างสุด (ใบ) บอกราคาทั่วไปของสินค้าที่ตอบคำถามแบบเดียวกัน และ n คือจำนวนรายการที่มาถึงกล่องนั้น",
+                "ต้นไม้ที่กว้างกว่าจอเลื่อนซ้ายขวาได้ในกรอบ หรือกด “ดูต้นไม้นี้เป็นข้อความ”",
+              ]}
+            />
+          ) : (
+            tier.length > 0 && <ReadNote items={[`${RULES_READ} (ราคาทั่วไป ≈ ราคาของกลุ่มนั้น)`]} />
+          )}
+          {tierExample && (
+            <Example>
+              <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[tierExample.c]}):</span> ใบที่มีสินค้ามากที่สุด
+              ได้จากการตอบ {tierExample.path.join(" → ") || "(ราก)"} มีสินค้า{" "}
+              <span className="tabular">{tierExample.leaf.n.toLocaleString("th-TH")}</span> รายการ ราคาทั่วไป{" "}
+              <span className="tabular">{formatTHB(tierExample.leaf.value as number)}</span>
+            </Example>
+          )}
+        </Figure>
+        <Tech contents="เกณฑ์เลือกคำถาม สมการ วิธีอ่านต้นไม้แบบละเอียด ความแม่น R²(cv) เทียบ Multiple Linear Regression และข้อจำกัด">
+          <Part title="วิธีนี้ทำอะไร">
+            <p>
+              ถามคำถามใช่ / ไม่ใช่ทีละข้อ เช่น “VRAM ไม่เกิน 10 GB ไหม” แต่ละครั้งเลือกคำถามที่แบ่งสินค้าออกเป็นสองกลุ่มที่ราคาภายในกลุ่มใกล้กันที่สุด
+              (ผลรวมความคลาดเคลื่อนกำลังสองต่ำที่สุด) จำกัดจำนวนชั้นของคำถาม{maxDepth !== null && <> (max_depth = {maxDepth})</>} เพื่อไม่ให้จำข้อมูลมากเกินไป (overfitting)
+            </p>
+            <Formula>{FORMULAS.tierTree}</Formula>
+          </Part>
+          {tier.some((t) => t.nodes) && (
+            <Part title="อ่านกราฟแบบละเอียด">
               <p>
                 อ่านจากบนลงล่าง กล่องเทา (node ภายใน) คือคำถาม เดินตามเส้นที่ป้ายตรงกับคำตอบ: ทุกคำถาม ทั้งแบบ “≤” และแบบมี /
                 ไม่มี เช่น “เป็น AMD?” ใช่ไปซ้าย ไม่ใช่ไปขวา จนถึงกล่องขอบหนาด้านล่างสุด (node ใบ) ซึ่งบอกราคาทั่วไปของสินค้ากลุ่มนั้น
                 n คือจำนวนรายการที่มาถึงกล่องนั้น แถบบนกล่องใบบอกระดับราคาตามแถบตัวอย่าง “ถูก → แพง” ใต้ต้นไม้
                 (ราคาเขียนไว้ในกล่องเสมอ) · ต้นไม้กว้างกว่าจอเลื่อนซ้ายขวาได้ในกรอบ หรือกด “ดูต้นไม้นี้เป็นข้อความ”
               </p>
-            ) : (
-              <p>{RULES_READ} (ราคาทั่วไป ≈ ราคาของกลุ่มนั้น)</p>
-            )}
-            {tierExample && (
-              <p>
-                <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[tierExample.c]}):</span> ใบที่มีสินค้ามากที่สุด
-                ได้จากการตอบ {tierExample.path.join(" → ") || "(ราก)"} มีสินค้า{" "}
-                <span className="tabular">{tierExample.leaf.n.toLocaleString("th-TH")}</span> รายการ ราคาทั่วไป{" "}
-                <span className="tabular">{formatTHB(tierExample.leaf.value as number)}</span>
-              </p>
-            )}
-          </>
-        }
-        result={
-          <>
+            </Part>
+          )}
+          <Part title="ผลที่ได้บอกอะไร">
             <ul className="list-inside list-disc space-y-1">
               {tier.map(({ c, p }) => {
                 const m = find(insights, c, "fair_value_mlr");
@@ -1092,18 +1240,136 @@ export default async function MlPage() {
               ราคาในใบคือค่าเฉลี่ยบนสเกล log แปลงกลับเป็นบาท (geometric mean) จึงต่ำกว่าค่าเฉลี่ยธรรมดาเล็กน้อย
               ระบบใช้ต้นไม้นี้เพื่อดูว่าสเปกไหนแบ่งระดับราคาได้ชัด ส่วนราคายุติธรรมยังมาจาก Multiple Linear Regression
             </p>
-          </>
-        }
-      />
+          </Part>
+        </Tech>
+      </Method>
 
       {/* ------------------------------------------------ D. K-Means */}
       <Method
-        id="kmeans"
-        index={4}
-        title="K-Means Clustering"
-        subtitle="จัดกลุ่มรุ่นสินค้าตามยอดเข้าชมและยอดขาย"
-        what={
-          <>
+        {...head("kmeans")}
+        summary={
+          <Summary
+            question="รุ่นไหนขายดีจริง และรุ่นไหนมีแค่คนเข้าดูเยอะ"
+            where={
+              <>
+                ป้ายกลุ่มความต้องการ เช่น “{CLUSTER_LABELS.hidden_gem.label}” บนการ์ดสินค้าและหน้าสินค้า ตัวกรองกลุ่มใน
+                <Link href="/" className="link">
+                  หน้าแรก
+                </Link>{" "}
+                และหัวข้อ{" "}
+                <Link href="/insights#demand" className="link">
+                  ของที่คนซื้อจริง
+                </Link>{" "}
+                ในหน้าภาพรวมตลาด
+              </>
+            }
+            latest={
+              kmeans ? (
+                <>
+                  {opt(kmeans.n) !== null && (
+                    <>
+                      จัดกลุ่มให้ <span className="tabular font-semibold">{count(kmeans.n)}</span> รุ่นที่มีข้อมูลยอดเข้าชมและยอดขาย และ
+                    </>
+                  )}
+                  ตอนนี้มี <span className="tabular font-semibold">{count(liveLabelled)}</span> รุ่นที่ติดป้ายกลุ่มบนเว็บ
+                </>
+              ) : (
+                "ยังมีข้อมูลยอดขายไม่พอสำหรับจัดกลุ่ม"
+              )
+            }
+          />
+        }
+      >
+        <Figure title="กราฟ: รุ่นสินค้าตามยอดเข้าชมและอันดับยอดขายในร้าน">
+          {kmeans ? (
+            points.length > 0 && rankedSales ? (
+              <div className="space-y-2">
+                <DemandScatter
+                  points={points}
+                  centroids={plotCentroids}
+                  splitLogViews={Number.isFinite(splitViews) ? Math.log1p(splitViews) : null}
+                  label={`รุ่นสินค้า ${points.length} รุ่น บนแกนยอดเข้าชมและอันดับยอดขาย แบ่งเป็น ${String(kmeans.k)} กลุ่ม`}
+                />
+                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                  {DEMAND_ORDER.map((label) => (
+                    <li key={label}>
+                      <MarkerSwatch label={label} /> {CLUSTER_LABELS[label].label}
+                      {Number.isFinite(splitViews) && (label === "hidden_gem" || label === "community_favorite") && (
+                        <span className="tabular">
+                          {" "}
+                          (คนดู{label === "hidden_gem" ? "ไม่เกิน" : "มากกว่า"} {countText(splitViews)} ครั้ง)
+                        </span>
+                      )}
+                      {/* A name with no point this run says why (SPEC round 18). */}
+                      {/* Also a v16 group whose points are all faded (labelled 0). */}
+                      {(segmentSizes.find((g) => g.label === label)?.drawn === 0 || emptyGroupReason(label, demandRef)) && (
+                        <span className="block">{emptyGroupReason(label, demandRef) ?? "รอบนี้ไม่มีจุดของกลุ่มนี้บนกราฟ"}</span>
+                      )}
+                    </li>
+                  ))}
+                  {fitKnown && unfitDrawn > 0 && (
+                    <li>
+                      <MarkerSwatch label="niche" faded /> สีจาง = ตัวเลขไม่ตรงชื่อกลุ่ม เว็บไม่ติดป้าย (
+                      <span className="tabular">{count(unfitDrawn)}</span> รุ่น)
+                    </li>
+                  )}
+                  {Number.isFinite(splitViews) && (
+                    <li>
+                      <LineKey marker="none" dash="6 5" /> เส้นแบ่งยอดเข้าชมของรุ่นขายดี
+                    </li>
+                  )}
+                </ul>
+                <ul className="grid gap-1 text-xs text-muted sm:grid-cols-2">
+                  {plotCentroids.map((c) => (
+                    <li key={c.index}>
+                      <span className="tabular inline-flex h-5 min-w-5 items-center justify-center bg-foreground px-1 font-bold text-background">
+                        {c.index}
+                      </span>{" "}
+                      จุดศูนย์กลาง (centroid) ของกลุ่ม {c.index}: {CLUSTER_NAMES[c.label] ?? c.label},{" "}
+                      <span className="tabular">{count(c.size)}</span> รุ่น
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <NotYet what="จุดของแต่ละรุ่น" />
+            )
+          ) : (
+            <NotYet what="กลุ่มความต้องการ" />
+          )}
+          {kmeans && points.length > 0 && rankedSales && (
+            <ReadNote
+              items={[
+                "จุดหนึ่งจุดคือหนึ่งรุ่น: แกนนอนคือยอดเข้าชมรวมทุกร้านของรุ่นนั้น แกนตั้งคืออันดับยอดขายในร้าน (100% = ขายดีที่สุดในร้าน)",
+                <>
+                  รูปทรงของจุดคือกลุ่มของรุ่นนั้น เรียกด้วยชื่อเดียวกับป้ายบนเว็บ
+                  {fitKnown && unfitDrawn > 0 && " ส่วนจุดสีจางคือรุ่นที่ตัวเลขของรุ่นเองไม่ตรงชื่อกลุ่ม เว็บจึงไม่ติดป้ายให้"}
+                </>,
+                <>
+                  เส้นประแนวตั้งแบ่งรุ่นขายดีออกเป็น “{CLUSTER_LABELS.community_favorite.label}” (ขวา) กับ “
+                  {CLUSTER_LABELS.hidden_gem.label}” (ซ้าย)
+                  {Number.isFinite(splitViews) && (
+                    <>
+                      {" "}
+                      ที่ยอดเข้าชม <span className="tabular">{countText(splitViews)}</span> ครั้ง
+                    </>
+                  )}
+                </>,
+              ]}
+            />
+          )}
+          {exampleCentroid && (
+            <Example>
+              <span className="font-semibold">ตัวอย่างจากข้อมูลจริง:</span> centroid กลุ่ม {exampleCentroid.index} (
+              {CLUSTER_NAMES[exampleCentroid.label] ?? exampleCentroid.label}) อยู่ที่ยอดเข้าชมราว{" "}
+              <span className="tabular">{Math.round(Math.expm1(exampleCentroid.x)).toLocaleString("th-TH")}</span> ครั้ง
+              และอันดับยอดขาย <span className="tabular">{pct(exampleCentroid.y)}</span> มีสมาชิก{" "}
+              <span className="tabular">{count(exampleCentroid.size)}</span> รุ่น
+            </Example>
+          )}
+        </Figure>
+        <Tech contents="สมการ เกณฑ์ตั้งชื่อกลุ่ม ค่า silhouette ของแต่ละ k วิธีอ่านกราฟแบบละเอียด centroid ที่ตำแหน่งดูไม่ตรงชื่อ จำนวนรุ่นของแต่ละกลุ่ม เกณฑ์ติดป้าย และข้อจำกัด">
+          <Part title="วิธีนี้ทำอะไร">
             <p>
               วางทุกรุ่นเป็นจุดในพื้นที่ 3 มิติ แล้วหาจุดศูนย์กลาง (centroid) k จุด ให้ทุกรุ่นอยู่กลุ่มของ centroid ที่ใกล้ที่สุด
               และให้ระยะรวมภายในกลุ่มน้อยที่สุด ทำซ้ำ “จัดกลุ่ม → ย้าย centroid ไปค่าเฉลี่ยของกลุ่ม” จนไม่เปลี่ยน
@@ -1127,96 +1393,33 @@ export default async function MlPage() {
               )}{" "}
               · silhouette วัดว่าแต่ละจุดใกล้กลุ่มตัวเองมากกว่ากลุ่มข้างเคียงแค่ไหน จาก −1 ถึง 1 (ยิ่งสูงยิ่งแยกกลุ่มชัด)
             </p>
-          </>
-        }
-        chart={
-          kmeans ? (
-            <div className="space-y-6">
-              {points.length > 0 && rankedSales ? (
-                <div className="space-y-2">
-                  <h4 className="text-sm font-semibold">รุ่นสินค้าบนแกนยอดเข้าชม × อันดับยอดขายในร้าน</h4>
-                  <DemandScatter
-                    points={points}
-                    centroids={plotCentroids}
-                    splitLogViews={Number.isFinite(splitViews) ? Math.log1p(splitViews) : null}
-                    label={`รุ่นสินค้า ${points.length} รุ่น บนแกนยอดเข้าชมและอันดับยอดขาย แบ่งเป็น ${String(kmeans.k)} กลุ่ม`}
-                  />
-                  <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                    {DEMAND_ORDER.map((label) => (
-                      <li key={label}>
-                        <MarkerSwatch label={label} /> {CLUSTER_LABELS[label].label}
-                        {Number.isFinite(splitViews) && (label === "hidden_gem" || label === "community_favorite") && (
-                          <span className="tabular">
-                            {" "}
-                            (คนดู{label === "hidden_gem" ? "ไม่เกิน" : "มากกว่า"} {countText(splitViews)} ครั้ง)
-                          </span>
-                        )}
-                        {/* A name with no point this run says why (SPEC round 18). */}
-                        {/* Also a v16 group whose points are all faded (labelled 0). */}
-                        {(segmentSizes.find((g) => g.label === label)?.drawn === 0 || emptyGroupReason(label, demandRef)) && (
-                          <> · {emptyGroupReason(label, demandRef) ?? "รอบนี้ไม่มีจุดของกลุ่มนี้บนกราฟ"}</>
-                        )}
-                      </li>
-                    ))}
-                    {fitKnown && unfitDrawn > 0 && (
-                      <li>
-                        <MarkerSwatch label="niche" faded /> สีจาง = ตัวเลขไม่ตรงชื่อกลุ่ม เว็บไม่ติดป้าย (
-                        <span className="tabular">{count(unfitDrawn)}</span> รุ่น)
-                      </li>
-                    )}
-                    {Number.isFinite(splitViews) && (
-                      <li>
-                        <LineKey marker="none" dash="6 5" /> เส้นแบ่งยอดเข้าชมของรุ่นขายดี
-                      </li>
-                    )}
-                  </ul>
-                  <ul className="grid gap-1 text-xs text-muted sm:grid-cols-2">
-                    {plotCentroids.map((c) => (
-                      <li key={c.index}>
-                        <span className="tabular inline-flex h-5 min-w-5 items-center justify-center bg-foreground px-1 font-bold text-background">
-                          {c.index}
-                        </span>{" "}
-                        centroid กลุ่ม {c.index}: {CLUSTER_NAMES[c.label] ?? c.label} ·{" "}
-                        <span className="tabular">{count(c.size)}</span> รุ่น
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <NotYet what="จุดของแต่ละรุ่น" />
-              )}
-              {silhouettes.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-sm font-semibold">ค่า silhouette ของแต่ละ k ที่ลอง</h4>
-                  <ul className="space-y-1.5" aria-label="ค่า silhouette ของแต่ละ k">
-                    {silhouettes.map((s) => {
-                      const chosen = s.k === num(kmeans.k);
-                      return (
-                        <li key={s.k} className="grid grid-cols-[3.5rem_1fr_6.5rem] items-center gap-2 text-xs">
-                          <span className="tabular font-semibold">k = {s.k}</span>
-                          <div className="h-4 border-2 border-border bg-surface">
-                            <div
-                              className={chosen ? "h-full bg-foreground" : "h-full border-r-2 border-border bg-surface-muted"}
-                              style={{ width: `${Math.max((Math.max(s.score, 0) / bestSilhouette) * 100, 2)}%` }}
-                            />
-                          </div>
-                          <span className="tabular whitespace-nowrap">
-                            {s.score.toFixed(3)}
-                            {chosen && <span className="ml-1 font-bold">← เลือก</span>}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-            </div>
-          ) : (
-            <NotYet what="กลุ่มความต้องการ" />
-          )
-        }
-        read={
-          <>
+          </Part>
+          {kmeans && silhouettes.length > 0 && (
+            <Part title="ค่า silhouette ของแต่ละ k ที่ลอง">
+              <ul className="space-y-1.5" aria-label="ค่า silhouette ของแต่ละ k">
+                {silhouettes.map((s) => {
+                  const chosen = s.k === num(kmeans.k);
+                  return (
+                    <li key={s.k} className="grid grid-cols-[3.5rem_1fr_6.5rem] items-center gap-2 text-xs">
+                      <span className="tabular font-semibold">k = {s.k}</span>
+                      <div className="h-4 border-2 border-border bg-surface">
+                        <div
+                          className={chosen ? "h-full bg-foreground" : "h-full border-r-2 border-border bg-surface-muted"}
+                          style={{ width: `${Math.max((Math.max(s.score, 0) / bestSilhouette) * 100, 2)}%` }}
+                        />
+                      </div>
+                      <span className="tabular whitespace-nowrap">
+                        {s.score.toFixed(3)}
+                        {chosen && <span className="ml-1 font-bold">← เลือก</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p>กราฟแท่ง silhouette: แท่งทึบคือ k ที่เลือก แท่งยาวกว่า = แบ่งกลุ่มได้ชัดกว่า</p>
+            </Part>
+          )}
+          <Part title="อ่านกราฟแบบละเอียด">
             <p>
               แกนนอนคือยอดเข้าชมรวมทุกร้านของรุ่นนั้นบนสเกล log (ตัวเลขใต้แกนคือจำนวนครั้งจริง k = พัน, M = ล้าน)
               แกนตั้งคืออันดับยอดขายในร้าน (100% = ขายดีที่สุดในร้าน) จุดหนึ่งจุดคือหนึ่งรุ่น รูปทรงของจุดคือกลุ่มที่ K-Means
@@ -1300,123 +1503,128 @@ export default async function MlPage() {
                 </ul>
               </div>
             )}
-            <p>กราฟแท่ง silhouette: แท่งทึบคือ k ที่เลือก แท่งยาวกว่า = แบ่งกลุ่มได้ชัดกว่า</p>
-            {exampleCentroid && (
-              <p>
-                <span className="font-semibold">ตัวอย่างจากข้อมูลจริง:</span> centroid กลุ่ม {exampleCentroid.index} (
-                {CLUSTER_NAMES[exampleCentroid.label] ?? exampleCentroid.label}) อยู่ที่ยอดเข้าชมราว{" "}
-                <span className="tabular">{Math.round(Math.expm1(exampleCentroid.x)).toLocaleString("th-TH")}</span> ครั้ง
-                และอันดับยอดขาย <span className="tabular">{pct(exampleCentroid.y)}</span> มีสมาชิก{" "}
-                <span className="tabular">{count(exampleCentroid.size)}</span> รุ่น
-              </p>
-            )}
-          </>
-        }
-        result={
-          kmeans ? (
-            <>
-              <p>
-                เลือก k = <span className="tabular font-semibold">{String(kmeans.k)}</span> เพราะได้ silhouette สูงสุด{" "}
-                <span className="tabular">{fixed(kmeans.silhouette)}</span> จาก{" "}
-                <span className="tabular">{count(kmeans.n)}</span> รุ่นที่มีข้อมูลยอดเข้าชมและยอดขาย
-                {num(kmeans.silhouette) < 0.5
-                  ? " ค่านี้ต่ำกว่า 0.5 แปลว่ากลุ่มยังซ้อนกันบางส่วน รุ่นที่อยู่ใกล้ขอบกลุ่มอาจย้ายกลุ่มได้เมื่อข้อมูลเปลี่ยน"
-                  : " ค่านี้สูงกว่า 0.5 แปลว่ากลุ่มแยกกันค่อนข้างชัด"}
-              </p>
-              {points.length > 0 && (
-                <div className="space-y-1">
-                  <ul className="list-inside list-disc space-y-1">
-                    {segmentSizes
-                      .filter((s) => s.size > 0 || s.live > 0)
-                      .map((s) => (
-                        <li key={s.label}>
-                          {CLUSTER_LABELS[s.label].label}: K-Means จัด <span className="tabular">{count(s.size)}</span> รุ่น
-                          {s.labelled !== null && (
-                            <>
-                              {" "}
-                              · ติดป้าย <span className="tabular">{count(s.labelled)}</span> รุ่น
-                            </>
-                          )}{" "}
-                          · แสดงบนเว็บตอนนี้ <span className="tabular">{count(s.live)}</span> รุ่น
+          </Part>
+          <Part title="ผลที่ได้บอกอะไร">
+            {kmeans ? (
+              <>
+                <p>
+                  เลือก k = <span className="tabular font-semibold">{String(kmeans.k)}</span> เพราะได้ silhouette สูงสุด{" "}
+                  <span className="tabular">{fixed(kmeans.silhouette)}</span> จาก{" "}
+                  <span className="tabular">{count(kmeans.n)}</span> รุ่นที่มีข้อมูลยอดเข้าชมและยอดขาย
+                  {num(kmeans.silhouette) < 0.5
+                    ? " ค่านี้ต่ำกว่า 0.5 แปลว่ากลุ่มยังซ้อนกันบางส่วน รุ่นที่อยู่ใกล้ขอบกลุ่มอาจย้ายกลุ่มได้เมื่อข้อมูลเปลี่ยน"
+                    : " ค่านี้สูงกว่า 0.5 แปลว่ากลุ่มแยกกันค่อนข้างชัด"}
+                </p>
+                {points.length > 0 && (
+                  <div className="space-y-1">
+                    <ul className="list-inside list-disc space-y-1">
+                      {segmentSizes
+                        .filter((s) => s.size > 0 || s.live > 0)
+                        .map((s) => (
+                          <li key={s.label}>
+                            {CLUSTER_LABELS[s.label].label}: K-Means จัด <span className="tabular">{count(s.size)}</span> รุ่น
+                            {s.labelled !== null && (
+                              <>
+                                {" "}
+                                · ติดป้าย <span className="tabular">{count(s.labelled)}</span> รุ่น
+                              </>
+                            )}{" "}
+                            · แสดงบนเว็บตอนนี้ <span className="tabular">{count(s.live)}</span> รุ่น
+                          </li>
+                        ))}
+                    </ul>
+                    <p className="text-xs text-muted">
+                      “แสดงบนเว็บตอนนี้” นับแบบเดียวกับหน้าแรกและหน้าภาพรวมตลาด คือเฉพาะรุ่นที่ติดป้ายและยังมีรายการขายอยู่ตอนนี้
+                      จึงน้อยกว่าหรือเท่ากับจำนวนที่ติดป้าย ส่วนจำนวนที่ K-Means จัดรวมรุ่นที่ตัวเลขไม่ตรงชื่อกลุ่มด้วย
+                    </p>
+                  </div>
+                )}
+                {labelRules.length > 0 && (
+                  <div className="space-y-1">
+                    <p>
+                      <span className="font-semibold">ป้ายกลุ่มบนเว็บ:</span> K-Means จัดกลุ่มจากยอดเข้าชม อันดับยอดขาย
+                      และราคาพร้อมกัน รุ่นหนึ่งจึงถูกจัดเข้ากลุ่มได้แม้ยอดเข้าชมหรือยอดขายของตัวเองไม่ตรงกับชื่อกลุ่ม
+                      เว็บจึงติดป้ายเฉพาะรุ่นที่ตัวเลขตรงกับเกณฑ์ของชื่อนั้น:
+                    </p>
+                    <ul className="list-inside list-disc space-y-1">
+                      {labelRules.map(({ c, rule }) => (
+                        <li key={c}>
+                          “{CLUSTER_LABELS[c].label}” = {rule}
+                          {emptyGroupReason(c, demandRef) && <> · {emptyGroupReason(c, demandRef)}</>}
                         </li>
                       ))}
-                  </ul>
-                  <p className="text-xs text-muted">
-                    “แสดงบนเว็บตอนนี้” นับแบบเดียวกับหน้าแรกและหน้าภาพรวมตลาด คือเฉพาะรุ่นที่ติดป้ายและยังมีรายการขายอยู่ตอนนี้
-                    จึงน้อยกว่าหรือเท่ากับจำนวนที่ติดป้าย ส่วนจำนวนที่ K-Means จัดรวมรุ่นที่ตัวเลขไม่ตรงชื่อกลุ่มด้วย
-                  </p>
-                </div>
-              )}
-              {labelRules.length > 0 && (
-                <div className="space-y-1">
-                  <p>
-                    <span className="font-semibold">ป้ายกลุ่มบนเว็บ:</span> K-Means จัดกลุ่มจากยอดเข้าชม อันดับยอดขาย
-                    และราคาพร้อมกัน รุ่นหนึ่งจึงถูกจัดเข้ากลุ่มได้แม้ยอดเข้าชมหรือยอดขายของตัวเองไม่ตรงกับชื่อกลุ่ม
-                    เว็บจึงติดป้ายเฉพาะรุ่นที่ตัวเลขตรงกับเกณฑ์ของชื่อนั้น:
-                  </p>
-                  <ul className="list-inside list-disc space-y-1">
-                    {labelRules.map(({ c, rule }) => (
-                      <li key={c}>
-                        “{CLUSTER_LABELS[c].label}” = {rule}
-                        {emptyGroupReason(c, demandRef) && <> · {emptyGroupReason(c, demandRef)}</>}
+                      <li>
+                        “{CLUSTER_LABELS.niche.label}” = {nicheRuleText(demandRef)}
+                        {/* Before 2026.11-v16 the remainder group kept every model's badge. */}
+                        {!demandRef.nicheBelowBar && " ทุกรุ่นในกลุ่มนี้ติดป้ายได้"}
+                        {emptyGroupReason("niche", demandRef) && <> · {emptyGroupReason("niche", demandRef)}</>}
                       </li>
-                    ))}
-                    <li>
-                      “{CLUSTER_LABELS.niche.label}” = {nicheRuleText(demandRef)}
-                      {/* Before 2026.11-v16 the remainder group kept every model's badge. */}
-                      {!demandRef.nicheBelowBar && " ทุกรุ่นในกลุ่มนี้ติดป้ายได้"}
-                      {emptyGroupReason("niche", demandRef) && <> · {emptyGroupReason("niche", demandRef)}</>}
-                    </li>
-                  </ul>
-                  <p>
-                    {unlabelledText(demandRef) ??
-                      (demandRef.unlabelled === 0 && demandRef.clustered !== null
-                        ? `ทั้ง ${count(demandRef.clustered)} รุ่นที่จัดกลุ่มมีตัวเลขตรงกับชื่อกลุ่ม จึงติดป้ายทุกรุ่น`
-                        : null)}
-                    {unlabelledByLabel.length > 0 && (
-                      <>
-                        {" "}
-                        (
-                        {unlabelledByLabel
-                          .map(([label, n]) => `“${CLUSTER_LABELS[label].label}” ${n.toLocaleString("th-TH")} รุ่น`)
-                          .join(", ")}
-                        )
-                      </>
-                    )}
-                  </p>
-                </div>
-              )}
-              <p>
-                ข้อจำกัด: ใช้ได้เฉพาะรุ่นที่ร้านเปิดเผยยอดเข้าชมหรือยอดขาย และ K-Means ถือว่ากลุ่มเป็นก้อนกลมขนาดใกล้กัน
-                ระบบจึงตรวจซ้ำด้วย Hierarchical Clustering ในหัวข้อถัดไป · ชื่อกลุ่มบนเว็บดูได้ที่{" "}
-                <Link href="/insights#demand" className="link">
-                  ของที่คนซื้อจริง
-                </Link>
-              </p>
-            </>
-          ) : (
-            <p>ยังมีข้อมูลยอดขายไม่พอสำหรับจัดกลุ่ม</p>
-          )
-        }
-      />
+                    </ul>
+                    <p>
+                      {unlabelledText(demandRef) ??
+                        (demandRef.unlabelled === 0 && demandRef.clustered !== null
+                          ? `ทั้ง ${count(demandRef.clustered)} รุ่นที่จัดกลุ่มมีตัวเลขตรงกับชื่อกลุ่ม จึงติดป้ายทุกรุ่น`
+                          : null)}
+                      {unlabelledByLabel.length > 0 && (
+                        <>
+                          {" "}
+                          (
+                          {unlabelledByLabel
+                            .map(([label, n]) => `“${CLUSTER_LABELS[label].label}” ${n.toLocaleString("th-TH")} รุ่น`)
+                            .join(", ")}
+                          )
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
+                <p>
+                  ข้อจำกัด: ใช้ได้เฉพาะรุ่นที่ร้านเปิดเผยยอดเข้าชมหรือยอดขาย และ K-Means ถือว่ากลุ่มเป็นก้อนกลมขนาดใกล้กัน
+                  ระบบจึงตรวจซ้ำด้วย Hierarchical Clustering ในหัวข้อถัดไป · ชื่อกลุ่มบนเว็บดูได้ที่{" "}
+                  <Link href="/insights#demand" className="link">
+                    ของที่คนซื้อจริง
+                  </Link>
+                </p>
+              </>
+            ) : (
+              <p>ยังมีข้อมูลยอดขายไม่พอสำหรับจัดกลุ่ม</p>
+            )}
+          </Part>
+        </Tech>
+      </Method>
 
       {/* ------------------------------------------------ E. Ward */}
       <Method
-        id="ward"
-        index={5}
-        title="Hierarchical Clustering (Ward)"
-        subtitle="ตรวจซ้ำว่ากลุ่มของ K-Means ไม่ได้เกิดจากความบังเอิญ"
-        what={
-          <>
-            <p>
-              เริ่มจากให้ทุกรุ่นเป็นกลุ่มของตัวเอง แล้วรวมสองกลุ่มที่ “รวมแล้วความกระจายภายในกลุ่มเพิ่มน้อยที่สุด” ทีละคู่
-              จนเหลือกลุ่มเดียว (วิธี Ward ใช้เป้าหมายเดียวกับ K-Means) ผลคือต้นไม้ที่เรียกว่า dendrogram ตัดที่ความสูงหนึ่งก็ได้ k กลุ่ม
-            </p>
-            <Formula>{FORMULAS.ward}</Formula>
-          </>
+        {...head("ward")}
+        summary={
+          <Summary
+            question="กลุ่มความต้องการที่จัดได้เป็นกลุ่มจริง หรือเกิดจากความบังเอิญของวิธีที่ใช้จัด"
+            where={
+              <>
+                ไม่แสดงบนหน้าอื่น ใช้ตรวจซ้ำ
+                <a href="#kmeans" className="link">
+                  {METHODS.kmeans.label}
+                </a>{" "}
+                ในหัวข้อก่อนหน้าเท่านั้น
+              </>
+            }
+            latest={
+              ward && wardAgreement !== null ? (
+                <>
+                  จัดกลุ่มใหม่ด้วยวิธีที่ทำงานต่างกัน แล้วได้กลุ่มตรงกับวิธีแรก<span className="font-semibold">{wardAgreement}</span> (คะแนนความตรงกัน{" "}
+                  <span className="tabular font-semibold">{fixed(ward.ari_vs_kmeans)}</span> จากเต็ม 1)
+                </>
+              ) : ward ? (
+                "จัดกลุ่มใหม่ด้วยวิธีที่ทำงานต่างกันแล้ว แต่ผลการ train รอบนี้ยังไม่มีคะแนนที่บอกว่ากลุ่มตรงกับวิธีแรกแค่ไหน"
+              ) : (
+                "ยังไม่มีผล Hierarchical Clustering ในการ train รอบนี้"
+              )
+            }
+          />
         }
-        chart={
-          ward && dendro ? (
+      >
+        <Figure title="กราฟ: ลำดับการรวมรุ่นเข้าเป็นกลุ่ม (dendrogram)">
+          {ward && dendro ? (
             <div className="space-y-2">
               <DendrogramChart
                 data={dendro}
@@ -1424,15 +1632,39 @@ export default async function MlPage() {
                 label={`dendrogram แบบ Ward ${dendro.leaf_sizes.length} กิ่งบนสุด ตัดที่ k = ${String(ward.k)}`}
               />
               <p className="text-xs text-muted">
-                แสดง {dendro.leaf_sizes.length} กิ่งบนสุดจาก {count(ward.n)} รุ่น · ตัวเลขใต้กิ่ง (เมื่อจอกว้างพอ) คือจำนวนรุ่นในกิ่งนั้น
+                แสดง {dendro.leaf_sizes.length} กิ่งบนสุดจาก {count(ward.n)} รุ่น ตัวเลขใต้กิ่ง (เมื่อจอกว้างพอ) คือจำนวนรุ่นในกิ่งนั้น
               </p>
             </div>
           ) : (
             <NotYet what="dendrogram" />
-          )
-        }
-        read={
-          <>
+          )}
+          {ward && dendro && (
+            <ReadNote
+              items={[
+                "รูป ∩ แต่ละรูปคือการรวมสองกลุ่มเข้าด้วยกัน ยิ่งรวมสูงยิ่งแปลว่าสองกลุ่มนั้นต่างกันมาก",
+                "เส้นประแนวนอนคือเส้นตัด: ทุกเส้นแนวตั้งที่มันตัดผ่านคือหนึ่งกลุ่ม มีเลข 1, 2, … กำกับเรียงจากซ้ายไปขวา",
+                "เลขกลุ่มในกราฟนี้ไม่ใช่เลขเดียวกับจุดศูนย์กลางในกราฟของหัวข้อก่อนหน้า กลุ่ม 1 ของสองวิธีจึงอาจเป็นคนละกลุ่ม",
+              ]}
+            />
+          )}
+          {ward && dendro && dendro.cut_height !== null && (
+            <Example>
+              <span className="font-semibold">ตัวอย่างจากข้อมูลจริง:</span> เส้นตัดอยู่ที่ความสูง{" "}
+              <span className="tabular">{fixed(dendro.cut_height)}</span> ตัดผ่านเส้นแนวตั้ง{" "}
+              <span className="tabular">{String(ward.k)}</span> เส้น (เลข 1 ถึง {String(ward.k)}) จึงได้ {String(ward.k)} กลุ่ม
+              เท่ากับจำนวนกลุ่มของ K-Means
+            </Example>
+          )}
+        </Figure>
+        <Tech contents="วิธีรวมกลุ่มแบบ Ward สมการ วิธีอ่าน dendrogram แบบละเอียด ค่า ARI / silhouette / cophenetic และข้อจำกัด">
+          <Part title="วิธีนี้ทำอะไร">
+            <p>
+              เริ่มจากให้ทุกรุ่นเป็นกลุ่มของตัวเอง แล้วรวมสองกลุ่มที่ “รวมแล้วความกระจายภายในกลุ่มเพิ่มน้อยที่สุด” ทีละคู่
+              จนเหลือกลุ่มเดียว (วิธี Ward ใช้เป้าหมายเดียวกับ K-Means) ผลคือต้นไม้ที่เรียกว่า dendrogram ตัดที่ความสูงหนึ่งก็ได้ k กลุ่ม
+            </p>
+            <Formula>{FORMULAS.ward}</Formula>
+          </Part>
+          <Part title="อ่านกราฟแบบละเอียด">
             <p>
               แกนตั้งคือความสูงของการรวม (ต้นทุนแบบ Ward) รูป ∩ แต่ละรูปคือการรวมสองกลุ่มเข้าด้วยกัน ยิ่งรวมสูงยิ่งแปลว่าสองกลุ่มนั้นต่างกันมาก
               เส้นประแนวนอนคือเส้นตัด (ตัวเลขตัวหนาบนแกนตั้งคือความสูงของเส้นตัด) วางไว้กลางช่องว่างระหว่างการรวมที่ทำให้เหลือ k
@@ -1441,74 +1673,82 @@ export default async function MlPage() {
               K-Means ข้างบน กลุ่ม 1 ของสองวิธีจึงอาจเป็นคนละกลุ่ม) และกิ่งย่อยใต้เส้นตัดของแต่ละกลุ่มวางบนแถบพื้นเทาสลับกับพื้นว่าง
               กิ่งล่างสุดแต่ละกิ่งรวมหลายรุ่นไว้แล้ว (ไม่ได้วาดทุกรุ่น)
             </p>
-            {ward && dendro && dendro.cut_height !== null && (
-              <p>
-                <span className="font-semibold">ตัวอย่างจากข้อมูลจริง:</span> เส้นตัดอยู่ที่ความสูง{" "}
-                <span className="tabular">{fixed(dendro.cut_height)}</span> ตัดผ่านเส้นแนวตั้ง{" "}
-                <span className="tabular">{String(ward.k)}</span> เส้น (เลข 1 ถึง {String(ward.k)}) จึงได้ {String(ward.k)} กลุ่ม
-                เท่ากับจำนวนกลุ่มของ K-Means
-              </p>
+          </Part>
+          <Part title="ผลที่ได้บอกอะไร">
+            {ward ? (
+              <>
+                <p>
+                  ARI กับ K-Means = <span className="tabular font-semibold">{fixed(ward.ari_vs_kmeans)}</span> (Adjusted Rand Index:
+                  1 = สองวิธีแบ่งกลุ่มเหมือนกันทุกรุ่น, 0 = ตรงกันแค่ระดับสุ่ม) · silhouette ของ Ward{" "}
+                  <span className="tabular">{fixed(ward.silhouette)}</span>
+                  {kmeans && (
+                    <>
+                      {" "}
+                      เทียบกับ K-Means <span className="tabular">{fixed(kmeans.silhouette)}</span>
+                    </>
+                  )}{" "}
+                  · cophenetic r <span className="tabular">{fixed(ward.cophenetic_corr)}</span> (ต้นไม้รักษาระยะห่างจริงระหว่างรุ่นได้ดีแค่ไหน
+                  มากกว่า 0.7 ถือว่าดี)
+                </p>
+                <p>
+                  {num(ward.ari_vs_kmeans) >= 0.8
+                    ? "สองวิธีที่ทำงานต่างกันแบ่งกลุ่มตรงกันมาก (ARI ตั้งแต่ 0.8) จึงสนับสนุนว่ากลุ่มของ K-Means ไม่ได้มาจากการสุ่มจุดเริ่มต้น"
+                    : num(ward.ari_vs_kmeans) >= 0.5
+                      ? "สองวิธีแบ่งกลุ่มตรงกันระดับปานกลาง (ARI 0.5–0.8): โครงใหญ่ของกลุ่มคล้ายกัน แต่รุ่นจำนวนหนึ่งถูกจัดต่างกลุ่ม"
+                      : "สองวิธีแบ่งกลุ่มตรงกันน้อย (ARI ต่ำกว่า 0.5) แปลว่าขอบเขตระหว่างกลุ่มยังไม่ชัด"}{" "}
+                  {num(ward.cophenetic_corr) < 0.7 && "ค่า cophenetic ต่ำกว่า 0.7 แปลว่าต้นไม้สรุประยะห่างจริงได้ไม่ครบ "}
+                  {num(ward.silhouette) < 0.5 && "และ silhouette ต่ำกว่า 0.5 แปลว่ากลุ่มยังซ้อนกันบางส่วน "}
+                  ข้อจำกัด: ป้ายกลุ่มจึงควรอ่านเป็นแนวโน้ม โดยเฉพาะรุ่นที่อยู่ใกล้ขอบระหว่างกลุ่ม
+                </p>
+              </>
+            ) : (
+              <p>ยังไม่มีผล Hierarchical Clustering ในการ train รอบนี้</p>
             )}
-          </>
-        }
-        result={
-          ward ? (
-            <>
-              <p>
-                ARI กับ K-Means = <span className="tabular font-semibold">{fixed(ward.ari_vs_kmeans)}</span> (Adjusted Rand Index:
-                1 = สองวิธีแบ่งกลุ่มเหมือนกันทุกรุ่น, 0 = ตรงกันแค่ระดับสุ่ม) · silhouette ของ Ward{" "}
-                <span className="tabular">{fixed(ward.silhouette)}</span>
-                {kmeans && (
-                  <>
-                    {" "}
-                    เทียบกับ K-Means <span className="tabular">{fixed(kmeans.silhouette)}</span>
-                  </>
-                )}{" "}
-                · cophenetic r <span className="tabular">{fixed(ward.cophenetic_corr)}</span> (ต้นไม้รักษาระยะห่างจริงระหว่างรุ่นได้ดีแค่ไหน
-                มากกว่า 0.7 ถือว่าดี)
-              </p>
-              <p>
-                {num(ward.ari_vs_kmeans) >= 0.8
-                  ? "สองวิธีที่ทำงานต่างกันแบ่งกลุ่มตรงกันมาก (ARI ตั้งแต่ 0.8) จึงสนับสนุนว่ากลุ่มของ K-Means ไม่ได้มาจากการสุ่มจุดเริ่มต้น"
-                  : num(ward.ari_vs_kmeans) >= 0.5
-                    ? "สองวิธีแบ่งกลุ่มตรงกันระดับปานกลาง (ARI 0.5–0.8): โครงใหญ่ของกลุ่มคล้ายกัน แต่รุ่นจำนวนหนึ่งถูกจัดต่างกลุ่ม"
-                    : "สองวิธีแบ่งกลุ่มตรงกันน้อย (ARI ต่ำกว่า 0.5) แปลว่าขอบเขตระหว่างกลุ่มยังไม่ชัด"}{" "}
-                {num(ward.cophenetic_corr) < 0.7 && "ค่า cophenetic ต่ำกว่า 0.7 แปลว่าต้นไม้สรุประยะห่างจริงได้ไม่ครบ "}
-                {num(ward.silhouette) < 0.5 && "และ silhouette ต่ำกว่า 0.5 แปลว่ากลุ่มยังซ้อนกันบางส่วน "}
-                ข้อจำกัด: ป้ายกลุ่มจึงควรอ่านเป็นแนวโน้ม โดยเฉพาะรุ่นที่อยู่ใกล้ขอบระหว่างกลุ่ม
-              </p>
-            </>
-          ) : (
-            <p>ยังไม่มีผล Hierarchical Clustering ในการ train รอบนี้</p>
-          )
-        }
-      />
+          </Part>
+        </Tech>
+      </Method>
 
       {/* ------------------------------------------------ F. Decision tree */}
       <Method
-        id="timing-tree"
-        index={6}
-        title="Decision Tree"
-        subtitle="ซื้อเลย / รอก่อน / ราคาเหมาะสม จากประวัติราคา"
-        what={
-          <>
-            <p>
-              Decision Tree แบบจำแนกประเภท (classification) เรียนจากประวัติราคาว่า หลังจากเห็นราคาหนึ่งแล้ว
-              {horizonDays !== null ? `ภายใน ${horizonDays} วัน ` : "ในช่วงถัดไป "}เกิดอะไรขึ้น: ราคาลดลง
-              {dropPct !== null ? ` อย่างน้อย ${dropPct}%` : "ชัดเจน"} (ควร “รอก่อน”), ของหมดหรือ
-              {stockPct !== null ? ` สต็อกลดเหลือไม่เกิน ${stockPct}%` : "สต็อกลดลงมาก"} (ควร “ซื้อเลย”)
-              หรือนิ่ง (“ราคาเหมาะสม”) เลือกคำถามที่ทำให้แต่ละกลุ่มมีคำตอบเป็นแบบเดียวกันมากที่สุด (Gini impurity ต่ำสุด)
-              {maxDepth !== null && <> ลึกไม่เกิน {maxDepth} ชั้น</>}
-            </p>
-            <Formula>{FORMULAS.gini}</Formula>
-            <p className="text-xs text-muted">
-              แบ่งข้อมูล train / test ตามเวลา
-              {testPct !== null && <> ({100 - testPct}% แรก / {testPct}% หลัง)</>} เพื่อไม่ให้โมเดลเห็นอนาคตของช่วงที่ใช้ทดสอบ
-            </p>
-          </>
+        {...head("timing-tree")}
+        summary={
+          <Summary
+            question="ควรซื้อเลย หรือรอให้ราคาลงก่อน โดยดูจากประวัติราคาและสต็อกที่ผ่านมา"
+            where={
+              <>
+                {!timing
+                  ? "ยังไม่ได้ใช้: ประวัติราคายังไม่พอให้ train ต้นไม้ ป้ายบนเว็บจึงใช้กฎจาก Deal Score"
+                  : treeInUse
+                    ? "ป้าย ซื้อเลย / รอก่อน / ราคาเหมาะสม บนการ์ดสินค้าและหน้าสินค้ามาจากต้นไม้นี้"
+                    : belowBar
+                      ? `ยังไม่ใช้กับป้ายบนเว็บ เพราะความแม่นยังไม่ถึงเกณฑ์ ${barPct}% ป้าย ซื้อเลย / รอก่อน ตอนนี้จึงใช้กฎจาก Deal Score และช่วงคลาดเคลื่อน ± แทน`
+                      : "ยังไม่ใช้กับป้ายบนเว็บ ป้าย ซื้อเลย / รอก่อน ตอนนี้จึงใช้กฎจาก Deal Score และช่วงคลาดเคลื่อน ± แทน"}{" "}
+                <Link href="/insights#advice" className="link">
+                  ดูกฎที่ใช้อยู่
+                </Link>
+              </>
+            }
+            latest={
+              timing && opt(timing.balanced_accuracy_test) !== null ? (
+                <>
+                  ต้นไม้ทายถูกเฉลี่ย <span className="tabular font-semibold">{pct(timing.balanced_accuracy_test, 1)}</span>{" "}
+                  เมื่อเฉลี่ยความแม่นของแต่ละป้ายเท่า ๆ กัน
+                  {opt(timing.baseline_balanced_accuracy) !== null && (
+                    <>
+                      {" "}
+                      เทียบกับเดาสุ่มที่ได้ <span className="tabular">{pct(timing.baseline_balanced_accuracy, 1)}</span>
+                    </>
+                  )}
+                </>
+              ) : (
+                notTrained
+              )
+            }
+          />
         }
-        chart={
-          timing ? (
+      >
+        <Figure title="กราฟ: ต้นไม้คำถามที่ทำนาย ซื้อเลย / รอก่อน / ราคาเหมาะสม">
+          {timing ? (
             timingNodes ? (
               <div className="space-y-2">
                 <TreeDiagram
@@ -1531,11 +1771,46 @@ export default async function MlPage() {
             )
           ) : (
             <NotYet what="Decision Tree (ประวัติราคายังสั้นเกินไปที่จะ train)" />
-          )
-        }
-        read={
-          <>
-            {!timingNodes && timing && <p>{RULES_READ} (แนะนำ: … คือป้ายที่กลุ่มนั้นได้)</p>}
+          )}
+          {timingNodes ? (
+            <ReadNote
+              items={[
+                "อ่านเหมือนต้นไม้ระดับราคาข้างบน: เริ่มที่กล่องบนสุด ตอบ “ใช่” เดินไปทางซ้าย ตอบ “ไม่ใช่” เดินไปทางขวา จนถึงใบ",
+                "แต่ละใบบอกป้ายที่โมเดลจะทำนาย (สีกรอบเหมือนป้ายบนเว็บ) จำนวนตัวอย่าง n และสัดส่วนที่เป็นป้ายนั้นจริง",
+                "ชี้ที่ใบเพื่อดูจำนวนของทุกป้าย",
+              ]}
+            />
+          ) : (
+            timing && <ReadNote items={[`${RULES_READ} (แนะนำ: … คือป้ายที่กลุ่มนั้นได้)`]} />
+          )}
+          {timingExample && (
+            <Example>
+              <span className="font-semibold">ตัวอย่างจากข้อมูลจริง:</span> ใบที่มีตัวอย่างมากที่สุดได้จากการตอบ{" "}
+              {pathTo(timingExample.nodes, timingExample.leaf.id).join(" → ") || "(ราก)"} มี{" "}
+              <span className="tabular">{timingExample.leaf.n.toLocaleString("th-TH")}</span> ตัวอย่าง และทำนายว่า “
+              {RECOMMENDATION_LABELS[(timingExample.leaf.value as ClassValue).winner as Recommendation] ??
+                (timingExample.leaf.value as ClassValue).winner}
+              ”
+            </Example>
+          )}
+        </Figure>
+        <Tech contents="วิธีสร้างป้ายจากประวัติราคา สมการ Gini การถ่วงน้ำหนักป้าย (class_weight) ฟีเจอร์ที่ต้นไม้ใช้ ความแม่นบนช่วง test confusion matrix และข้อจำกัด">
+          <Part title="วิธีนี้ทำอะไร">
+            <p>
+              Decision Tree แบบจำแนกประเภท (classification) เรียนจากประวัติราคาว่า หลังจากเห็นราคาหนึ่งแล้ว
+              {horizonDays !== null ? `ภายใน ${horizonDays} วัน ` : "ในช่วงถัดไป "}เกิดอะไรขึ้น: ราคาลดลง
+              {dropPct !== null ? ` อย่างน้อย ${dropPct}%` : "ชัดเจน"} (ควร “รอก่อน”), ของหมดหรือ
+              {stockPct !== null ? ` สต็อกลดเหลือไม่เกิน ${stockPct}%` : "สต็อกลดลงมาก"} (ควร “ซื้อเลย”)
+              หรือนิ่ง (“ราคาเหมาะสม”) เลือกคำถามที่ทำให้แต่ละกลุ่มมีคำตอบเป็นแบบเดียวกันมากที่สุด (Gini impurity ต่ำสุด)
+              {maxDepth !== null && <> ลึกไม่เกิน {maxDepth} ชั้น</>}
+            </p>
+            <Formula>{FORMULAS.gini}</Formula>
+            <p className="text-xs text-muted">
+              แบ่งข้อมูล train / test ตามเวลา
+              {testPct !== null && <> ({100 - testPct}% แรก / {testPct}% หลัง)</>} เพื่อไม่ให้โมเดลเห็นอนาคตของช่วงที่ใช้ทดสอบ
+            </p>
+          </Part>
+          <Part title="อ่านกราฟแบบละเอียด">
             <p>
               {timingNodes
                 ? "อ่านเหมือน Regression Tree: เริ่มที่กล่องบนสุด เดินตามเส้นที่ป้าย “ใช่ / ไม่ใช่” ตรงกับคำตอบ (ใช่ไปซ้ายเสมอ) จนถึงใบ"
@@ -1582,104 +1857,105 @@ export default async function MlPage() {
                 </ul>
               </div>
             )}
-            {timingExample && (
+          </Part>
+          <Part title="ผลที่ได้บอกอะไร">
+            {timing ? (
+              <>
+                <p>
+                  Balanced accuracy (ค่าเฉลี่ยของความแม่นแยกตามแต่ละป้าย ไม่ให้ป้ายที่มีมากกลบป้ายที่มีน้อย) บนช่วง test ={" "}
+                  <span className="tabular font-semibold">{pct(timing.balanced_accuracy_test, 1)}</span> เทียบกับเดาสุ่ม{" "}
+                  <span className="tabular">{pct(timing.baseline_balanced_accuracy, 1)}</span> · accuracy ธรรมดา{" "}
+                  <span className="tabular">{pct(timing.accuracy_test, 1)}</span> เทียบกับทายป้ายที่พบบ่อยที่สุดทุกครั้ง{" "}
+                  <span className="tabular">{pct(timing.baseline_accuracy_test, 1)}</span> · train{" "}
+                  <span className="tabular">{count(timing.n_train)}</span> / test <span className="tabular">{count(timing.n_test)}</span> ตัวอย่าง
+                </p>
+                <p className={treeInUse ? "" : "font-semibold"}>
+                  {treeInUse
+                    ? `ผ่านเกณฑ์${barPct !== null ? ` ${barPct}%` : ""} แล้ว ป้ายซื้อเลย / รอก่อนบนเว็บจึงมาจากต้นไม้นี้`
+                    : belowBar
+                      ? `ข้อจำกัด: balanced accuracy ยังไม่ถึงเกณฑ์ ${barPct}% ป้ายบนเว็บตอนนี้จึงใช้กฎจาก Deal Score และช่วงคลาดเคลื่อน ± แทน`
+                      : "ข้อจำกัด: ระบบยังไม่ใช้ต้นไม้นี้กับป้ายบนเว็บ ป้ายตอนนี้จึงใช้กฎจาก Deal Score และช่วงคลาดเคลื่อน ± แทน"}{" "}
+                  <Link href="/insights#advice" className="link font-normal">
+                    ดูกฎที่ใช้อยู่
+                  </Link>
+                </p>
+                {confusion.length > 0 && timingClasses.length === confusion.length && (
+                  <div className="space-y-1">
+                    <p className="text-xs text-muted">
+                      Confusion matrix บนช่วง test: แถว = ป้ายที่เกิดจริง คอลัมน์ = ป้ายที่ต้นไม้ทาย ตัวเลขบนเส้นทแยงคือทายถูก
+                    </p>
+                    <ScrollTable>
+                      <table className="min-w-[360px] text-xs">
+                        <thead className="text-muted">
+                          <tr>
+                            <th className="py-1 pr-3 text-left font-medium">จริง \ ทาย</th>
+                            {timingClasses.map((c) => (
+                              <th key={c} className="px-2 py-1 text-right font-medium">
+                                {RECOMMENDATION_LABELS[c as Recommendation] ?? c}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="tabular">
+                          {confusion.map((row, i) => (
+                            <tr key={timingClasses[i]} className="border-t-2 border-border">
+                              <th className="py-1 pr-3 text-left font-medium">
+                                {RECOMMENDATION_LABELS[timingClasses[i] as Recommendation] ?? timingClasses[i]}
+                              </th>
+                              {row.map((v, j) => (
+                                <td key={j} className={`px-2 py-1 text-right ${i === j ? "font-bold" : ""}`}>
+                                  {v.toLocaleString("th-TH")}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </ScrollTable>
+                  </div>
+                )}
+              </>
+            ) : (
               <p>
-                <span className="font-semibold">ตัวอย่างจากข้อมูลจริง:</span> ใบที่มีตัวอย่างมากที่สุดได้จากการตอบ{" "}
-                {pathTo(timingExample.nodes, timingExample.leaf.id).join(" → ") || "(ราก)"} มี{" "}
-                <span className="tabular">{timingExample.leaf.n.toLocaleString("th-TH")}</span> ตัวอย่าง และทำนายว่า “
-                {RECOMMENDATION_LABELS[(timingExample.leaf.value as ClassValue).winner as Recommendation] ??
-                  (timingExample.leaf.value as ClassValue).winner}
-                ”
-              </p>
-            )}
-          </>
-        }
-        result={
-          timing ? (
-            <>
-              <p>
-                Balanced accuracy (ค่าเฉลี่ยของความแม่นแยกตามแต่ละป้าย ไม่ให้ป้ายที่มีมากกลบป้ายที่มีน้อย) บนช่วง test ={" "}
-                <span className="tabular font-semibold">{pct(timing.balanced_accuracy_test, 1)}</span> เทียบกับเดาสุ่ม{" "}
-                <span className="tabular">{pct(timing.baseline_balanced_accuracy, 1)}</span> · accuracy ธรรมดา{" "}
-                <span className="tabular">{pct(timing.accuracy_test, 1)}</span> เทียบกับทายป้ายที่พบบ่อยที่สุดทุกครั้ง{" "}
-                <span className="tabular">{pct(timing.baseline_accuracy_test, 1)}</span> · train{" "}
-                <span className="tabular">{count(timing.n_train)}</span> / test <span className="tabular">{count(timing.n_test)}</span> ตัวอย่าง
-              </p>
-              <p className={treeInUse ? "" : "font-semibold"}>
-                {treeInUse
-                  ? `ผ่านเกณฑ์${barPct !== null ? ` ${barPct}%` : ""} แล้ว ป้ายซื้อเลย / รอก่อนบนเว็บจึงมาจากต้นไม้นี้`
-                  : belowBar
-                    ? `ข้อจำกัด: balanced accuracy ยังไม่ถึงเกณฑ์ ${barPct}% ป้ายบนเว็บตอนนี้จึงใช้กฎจาก Deal Score และช่วงคลาดเคลื่อน ± แทน`
-                    : "ข้อจำกัด: ระบบยังไม่ใช้ต้นไม้นี้กับป้ายบนเว็บ ป้ายตอนนี้จึงใช้กฎจาก Deal Score และช่วงคลาดเคลื่อน ± แทน"}{" "}
-                <Link href="/insights#advice" className="link font-normal">
+                ประวัติราคายังไม่พอให้ train ต้นไม้ ป้ายบนเว็บจึงใช้กฎจาก Deal Score ·{" "}
+                <Link href="/insights#advice" className="link">
                   ดูกฎที่ใช้อยู่
                 </Link>
               </p>
-              {confusion.length > 0 && timingClasses.length === confusion.length && (
-                <div className="space-y-1">
-                  <p className="text-xs text-muted">
-                    Confusion matrix บนช่วง test: แถว = ป้ายที่เกิดจริง คอลัมน์ = ป้ายที่ต้นไม้ทาย ตัวเลขบนเส้นทแยงคือทายถูก
-                  </p>
-                  <ScrollTable>
-                    <table className="min-w-[360px] text-xs">
-                      <thead className="text-muted">
-                        <tr>
-                          <th className="py-1 pr-3 text-left font-medium">จริง \ ทาย</th>
-                          {timingClasses.map((c) => (
-                            <th key={c} className="px-2 py-1 text-right font-medium">
-                              {RECOMMENDATION_LABELS[c as Recommendation] ?? c}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="tabular">
-                        {confusion.map((row, i) => (
-                          <tr key={timingClasses[i]} className="border-t-2 border-border">
-                            <th className="py-1 pr-3 text-left font-medium">
-                              {RECOMMENDATION_LABELS[timingClasses[i] as Recommendation] ?? timingClasses[i]}
-                            </th>
-                            {row.map((v, j) => (
-                              <td key={j} className={`px-2 py-1 text-right ${i === j ? "font-bold" : ""}`}>
-                                {v.toLocaleString("th-TH")}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </ScrollTable>
-                </div>
-              )}
-            </>
-          ) : (
-            <p>
-              ประวัติราคายังไม่พอให้ train ต้นไม้ ป้ายบนเว็บจึงใช้กฎจาก Deal Score ·{" "}
-              <Link href="/insights#advice" className="link">
-                ดูกฎที่ใช้อยู่
-              </Link>
-            </p>
-          )
-        }
-      />
+            )}
+          </Part>
+        </Tech>
+      </Method>
 
       {/* ------------------------------------------------ G. Record linkage */}
       <Method
-        id="linkage"
-        index={7}
-        title="การจับคู่สินค้า (Regex + TF-IDF)"
-        subtitle="รู้ได้อย่างไรว่าสินค้าต่างร้านคือรุ่นเดียวกัน"
-        what={
-          <>
-            <p>
-              ขั้นแรกใช้กฎ Regex (รูปแบบข้อความ) ดึงรุ่นและสเปกจากชื่อสินค้า เช่น “RTX 5060 Ti 16GB” รายการที่กฎอ่านไม่ออก
-              จะแปลงชื่อเป็นเวกเตอร์ TF-IDF (คำที่พบบ่อยในชื่อนี้แต่พบน้อยในชื่ออื่นได้น้ำหนักมาก) แล้วหารุ่นที่ชื่อคล้ายที่สุดด้วย cosine
-              similarity จับคู่ก็ต่อเมื่อความคล้ายถึง threshold ที่ทดสอบแล้วว่าแม่นพอ
-            </p>
-            <Formula>{FORMULAS.cosine}</Formula>
-          </>
+        {...head("linkage")}
+        summary={
+          <Summary
+            question="สินค้าที่แต่ละร้านตั้งชื่อต่างกัน เป็นรุ่นเดียวกันหรือไม่"
+            where={
+              <>
+                การเทียบราคาหลายร้านของรุ่นเดียวกันในหน้าสินค้า และคอลัมน์ “จับคู่รุ่นได้” ในตาราง
+                <a href="#data" className="link">
+                  ข้อมูลที่ใช้
+                </a>
+              </>
+            }
+            latest={
+              listed > 0 ? (
+                <>
+                  จับคู่เข้ากับรุ่นได้ <span className="tabular font-semibold">{Math.round((linked / listed) * 100)}%</span> ของสินค้า{" "}
+                  <span className="tabular">{listed.toLocaleString("th-TH")}</span> รายการที่ขายอยู่ในทุกร้าน
+                </>
+              ) : (
+                "ยังไม่มีผลการจับคู่สินค้า"
+              )
+            }
+          />
         }
-        chart={
-          linkageRows.some((r) => r.curve.length > 1) ? (
+      >
+        <Figure title="กราฟ: ความแม่นและจำนวนที่จับคู่ได้ ตามเกณฑ์ความคล้ายของชื่อ">
+          {linkageRows.some((r) => r.curve.length > 1) ? (
             <div className="space-y-2">
               <CategoryTabs
                 label="เลือกหมวดของกราฟการจับคู่สินค้า"
@@ -1711,67 +1987,77 @@ export default async function MlPage() {
             </div>
           ) : (
             <NotYet what="กราฟ precision / coverage" />
-          )
-        }
-        read={
-          <>
+          )}
+          {linkageRows.some((r) => r.curve.length > 1) && (
+            <ReadNote
+              items={[
+                "แกนนอนคือ threshold ของ cosine similarity (ความคล้ายของชื่อขั้นต่ำที่ระบบยอมจับคู่) และแกนตั้งคือ %",
+                "เส้นทึบ (precision) คือในบรรดาที่จับคู่ได้ จับถูกกี่ % ส่วนเส้นจุด (coverage) คือจับคู่ได้กี่ % ของทั้งหมด: ยิ่งตั้ง threshold สูง ยิ่งแม่นแต่จับคู่ได้น้อยลง",
+                "เส้นประยาวแนวตั้งคือ threshold ที่ระบบเลือก ถ้าไม่มีเส้นนี้แปลว่าไม่มีค่าไหนแม่นพอ ระบบจึงไม่เดา",
+              ]}
+            />
+          )}
+          {linkageExample?.chosen && (
+            <Example>
+              <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[linkageExample.c]}):</span> ที่ threshold{" "}
+              <span className="tabular">{fixed(linkageExample.t)}</span> จับคู่ถูก{" "}
+              <span className="tabular">{pct(linkageExample.chosen.precision, 1)}</span> และจับคู่ได้{" "}
+              <span className="tabular">{pct(linkageExample.chosen.coverage)}</span> ของรายการที่ทดสอบ
+            </Example>
+          )}
+        </Figure>
+        <Tech contents="วิธีจับคู่ด้วย Regex และ TF-IDF สมการ cosine similarity ตารางผลของแต่ละหมวด วิธีเลือก threshold และข้อจำกัด">
+          <Part title="วิธีนี้ทำอะไร">
             <p>
-              แกนนอนคือ threshold ของ cosine similarity แกนตั้งคือ % · precision (เส้นทึบ) คือในบรรดาที่จับคู่ได้ จับถูกกี่ % · coverage
-              (เส้นจุด) คือจับคู่ได้กี่ % ของทั้งหมด ยิ่งตั้ง threshold สูง ยิ่งแม่นแต่จับคู่ได้น้อยลง เส้นประยาวแนวตั้งคือ threshold ที่ระบบเลือก
-              ถ้าไม่มีเส้นนี้แปลว่าไม่มีค่าไหนแม่นพอ ระบบจึงไม่เดา
+              ขั้นแรกใช้กฎ Regex (รูปแบบข้อความ) ดึงรุ่นและสเปกจากชื่อสินค้า เช่น “RTX 5060 Ti 16GB” รายการที่กฎอ่านไม่ออก
+              จะแปลงชื่อเป็นเวกเตอร์ TF-IDF (คำที่พบบ่อยในชื่อนี้แต่พบน้อยในชื่ออื่นได้น้ำหนักมาก) แล้วหารุ่นที่ชื่อคล้ายที่สุดด้วย cosine
+              similarity จับคู่ก็ต่อเมื่อความคล้ายถึง threshold ที่ทดสอบแล้วว่าแม่นพอ
             </p>
-            {linkageExample?.chosen && (
-              <p>
-                <span className="font-semibold">ตัวอย่างจากข้อมูลจริง ({CATEGORY_LABELS[linkageExample.c]}):</span> ที่ threshold{" "}
-                <span className="tabular">{fixed(linkageExample.t)}</span> จับคู่ถูก{" "}
-                <span className="tabular">{pct(linkageExample.chosen.precision, 1)}</span> และจับคู่ได้{" "}
-                <span className="tabular">{pct(linkageExample.chosen.coverage)}</span> ของรายการที่ทดสอบ
-              </p>
-            )}
-          </>
-        }
-        result={
-          linkageRows.length > 0 ? (
-            <>
-              <ScrollTable>
-                <table className="w-full min-w-[560px] text-xs">
-                  <thead className="text-left text-muted">
-                    <tr>
-                      <th className="py-1 font-medium">หมวด</th>
-                      <th className="py-1 text-right font-medium">จับคู่ด้วยกฎ</th>
-                      <th className="py-1 text-right font-medium">ไม่อยู่ในขอบเขต</th>
-                      <th className="py-1 text-right font-medium">threshold (cosine)</th>
-                      <th className="py-1 text-right font-medium">precision · coverage</th>
-                      <th className="py-1 text-right font-medium">จับคู่ด้วย similarity</th>
-                    </tr>
-                  </thead>
-                  <tbody className="tabular">
-                    {linkageRows.map(({ c, l, t, chosen }) => (
-                      <tr key={c} className="border-t-2 border-border">
-                        <td className="py-1.5">{CATEGORY_LABELS[c]}</td>
-                        <td className="py-1.5 text-right">{l.listings ? `${Math.round((l.rule_linked / l.listings) * 100)}%` : "–"}</td>
-                        <td className="py-1.5 text-right">{l.excluded}</td>
-                        <td className="py-1.5 text-right">{t === null ? "ปิด" : fixed(t)}</td>
-                        <td className="py-1.5 text-right">
-                          {chosen ? `${pct(chosen.precision, 1)} · ${pct(chosen.coverage)}` : "–"}
-                        </td>
-                        <td className="py-1.5 text-right">{l.similarity_linked ?? 0}</td>
+            <Formula>{FORMULAS.cosine}</Formula>
+          </Part>
+          <Part title="ผลที่ได้บอกอะไร">
+            {linkageRows.length > 0 ? (
+              <>
+                <ScrollTable>
+                  <table className="w-full min-w-[560px] text-xs">
+                    <thead className="text-left text-muted">
+                      <tr>
+                        <th className="py-1 font-medium">หมวด</th>
+                        <th className="py-1 text-right font-medium">จับคู่ด้วยกฎ</th>
+                        <th className="py-1 text-right font-medium">ไม่อยู่ในขอบเขต</th>
+                        <th className="py-1 text-right font-medium">threshold (cosine)</th>
+                        <th className="py-1 text-right font-medium">precision · coverage</th>
+                        <th className="py-1 text-right font-medium">จับคู่ด้วย similarity</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </ScrollTable>
-              <p>
-                threshold เลือกจากการทดสอบแบบ leave-one-out (ซ่อนรายการหนึ่งแล้วดูว่าจับคู่กลับได้ถูกรุ่นไหม เทียบกับผลของกฎ)
-                ให้ขอบล่างของช่วงความเชื่อมั่น 95% (Wilson) ของ precision ไม่ต่ำกว่า 95% · “ปิด” = ยังไม่มี threshold ที่ผ่านเกณฑ์
-              </p>
-              <p>ข้อจำกัด: การ์ดจอ workstation และแรมโน้ตบุ๊กไม่อยู่ในขอบเขตโดยตั้งใจ และรายการที่ชื่อไม่บอกสเปกหลักจะยังไม่ถูกจับคู่</p>
-            </>
-          ) : (
-            <p>ยังไม่มีผลการจับคู่สินค้า</p>
-          )
-        }
-      />
+                    </thead>
+                    <tbody className="tabular">
+                      {linkageRows.map(({ c, l, t, chosen }) => (
+                        <tr key={c} className="border-t-2 border-border">
+                          <td className="py-1.5">{CATEGORY_LABELS[c]}</td>
+                          <td className="py-1.5 text-right">{l.listings ? `${Math.round((l.rule_linked / l.listings) * 100)}%` : "–"}</td>
+                          <td className="py-1.5 text-right">{l.excluded}</td>
+                          <td className="py-1.5 text-right">{t === null ? "ปิด" : fixed(t)}</td>
+                          <td className="py-1.5 text-right">
+                            {chosen ? `${pct(chosen.precision, 1)} · ${pct(chosen.coverage)}` : "–"}
+                          </td>
+                          <td className="py-1.5 text-right">{l.similarity_linked ?? 0}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </ScrollTable>
+                <p>
+                  threshold เลือกจากการทดสอบแบบ leave-one-out (ซ่อนรายการหนึ่งแล้วดูว่าจับคู่กลับได้ถูกรุ่นไหม เทียบกับผลของกฎ)
+                  ให้ขอบล่างของช่วงความเชื่อมั่น 95% (Wilson) ของ precision ไม่ต่ำกว่า 95% · “ปิด” = ยังไม่มี threshold ที่ผ่านเกณฑ์
+                </p>
+                <p>ข้อจำกัด: การ์ดจอ workstation และแรมโน้ตบุ๊กไม่อยู่ในขอบเขตโดยตั้งใจ และรายการที่ชื่อไม่บอกสเปกหลักจะยังไม่ถูกจับคู่</p>
+              </>
+            ) : (
+              <p>ยังไม่มีผลการจับคู่สินค้า</p>
+            )}
+          </Part>
+        </Tech>
+      </Method>
     </div>
   );
 }
