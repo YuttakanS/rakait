@@ -4,8 +4,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { HeaderSearch, SearchForm } from "@/components/header-search";
 import { SiteNav } from "@/components/site-nav";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { IMAGE_ORIGINS } from "@/lib/images";
 import { getLastUpdated } from "@/lib/queries";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { MERCHANTS, formatDateTime, merchantList } from "@/lib/format";
 import "./globals.css";
 
@@ -49,11 +51,17 @@ const FOOTER_LINKS = [
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const updated = await getLastUpdated().catch(() => null);
-  return (
+  const updated = await getLastUpdated().catch(() => null);  return (
     // Font variables sit on <html> so :root can resolve the stacks in globals.css.
-    <html lang="th" className={FONT_VARS}>
+    // suppressHydrationWarning: the script below adds `data-theme` to this
+    // element before React hydrates, an attribute the server HTML cannot have.
+    // It silences that one element's attributes only, not its children.
+    <html lang="th" className={FONT_VARS} suppressHydrationWarning>
       <head>
+        {/* Blocking and inline on purpose: it must run before the first paint
+            so a stored theme choice is applied without a flash of the system
+            theme (SPEC round 24). A few hundred bytes, no network request. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {/* Open TLS connections to the merchant image CDNs while the HTML is
             still parsing, so the first thumbnails skip DNS + TCP + TLS
             (~100-300 ms per origin). Plain <link> tags: in the initial HTML,
@@ -99,7 +107,13 @@ export default async function RootLayout({
 
             {/* min-w-0 + flex-wrap: below ~340 px the three shortcuts do not fit
                 beside the logo, so the last one drops to a second line instead
-                of pushing the page sideways (SPEC round 11). */}
+                of pushing the page sideways (SPEC round 11). The theme
+                button is the last item of the same wrapping row (SPEC round
+                24): beside the shortcuts when they fit, on the second line
+                when they do not. From 360 px up to the sm breakpoint it is
+                alone on that line: at 375 px the row is 56 px short, and
+                removing every padding and gap that is not needed for a
+                44 px touch target frees 47 px. */}
             <nav aria-label="ทางลัด" className="col-start-2 min-w-0 justify-self-end lg:col-start-3">
               <ul className="flex flex-wrap items-center justify-end">
                 {SHORTCUTS.map((s) => (
@@ -112,6 +126,9 @@ export default async function RootLayout({
                     </Link>
                   </li>
                 ))}
+                <li className="ml-1.5 sm:ml-3">
+                  <ThemeToggle />
+                </li>
               </ul>
             </nav>
 

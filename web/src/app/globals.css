@@ -8,86 +8,118 @@
  * 4.5:1 on both --surface and --surface-muted; the ratios are tabled in
  * .claude/skills/design.md §3. Components reference these, never hex.
  *
- * The two palettes are written twice: once for the page and once for
- * `.inverted` blocks (announcement bar, hero, hover inversions), which take
- * the opposite theme's palette. Swapping whole palettes, not single colours,
- * keeps every text/background pair inside an inverted block on a validated
- * pair. The O(1) cost is a few dozen custom properties per inverted subtree.
+ * Each colour is written once, as light-dark(<light>, <dark>), which picks a
+ * side from the used `color-scheme`. The theme is therefore one property: the
+ * rules after the palette set `color-scheme` on :root (the displayed theme)
+ * and the opposite value on `.inverted` blocks (announcement bar, hero, hover
+ * inversions).
+ *
+ * Where the side is picked depends on the build. Natively, an unregistered
+ * custom property keeps light-dark() as unresolved tokens, and the function
+ * is evaluated wherever var() substitutes it, against that element's
+ * `color-scheme`. The build here (Lightning CSS) lowers light-dark() to var()
+ * toggles that are set next to `color-scheme`, so each value is fixed on the
+ * element that declares the palette and descendants inherit the result. The
+ * palette is therefore declared on the inverted selectors as well as :root:
+ * under the lowered form that is what gives an inverted block the flipped
+ * values instead of the page's, and under the native form it changes nothing.
+ * Swapping whole palettes, not single colours, keeps every text/background
+ * pair inside an inverted block on a validated pair. The O(1) cost is a few
+ * dozen custom properties per inverted subtree.
+ */
+:root,
+.inverted,
+.invert-hover:hover,
+.group:hover .invert-on-group-hover {
+  --background: light-dark(#ffffff, #000000);
+  --surface: light-dark(#ffffff, #000000);
+  --surface-muted: light-dark(#f0f0f0, #1a1a1a); /* RawBlock surface-sunken: inputs, stat tiles */
+  --foreground: light-dark(#000000, #ffffff);
+  /* light 9.3:1 on surface, 8.2:1 on surface-muted; dark 11.8:1 / 9.8:1 */
+  --muted: light-dark(#474747, #c2c2c2);
+  --subtle: light-dark(#666666, #9e9e9e); /* light 5.7:1 / 5.0:1; dark 7.8:1 / 6.5:1 */
+  --border: light-dark(#000000, #ffffff);
+  --grid: light-dark(#bdbdbd, #5c5c5c); /* chart gridlines only: decorative, not text */
+  --disabled-border: light-dark(#cccccc, #4d4d4d);
+  /* links only, 8.6:1; #0000ff is 2.4:1 on black: lightened to 8.4:1 */
+  --link: light-dark(#0000ff, #9999ff);
+  /* pure green #008000 darkened: 6.3:1 / 5.6:1; dark 9.8:1 / 8.1:1 */
+  --good: light-dark(#007000, #33cc33);
+  /* pure orange darkened: 5.3:1 / 4.7:1; dark 10.6:1 / 8.8:1 */
+  --warn: light-dark(#a85400, #ffa500);
+  /* pure red darkened: 6.3:1 / 5.5:1; dark 6.9:1 / 5.8:1 */
+  --bad: light-dark(#c40000, #ff5c5c);
+}
+
+/* Solid DEAL blocks: the same fill and text in both themes. */
+:root {
+  --good-solid: #007000; /* white text 6.3:1 */
+  --bad-solid: #c40000; /* white text 6.3:1 */
+  --on-solid: #ffffff;
+}
+
+/*
+ * Which theme is displayed (SPEC round 24). `data-theme="light" | "dark"` on
+ * <html> is the visitor's own choice (set before first paint by the script in
+ * layout.tsx, changed by ThemeToggle); with no attribute the operating system
+ * decides. So dark is displayed when
+ *   :root[data-theme="dark"], or
+ *   (prefers-color-scheme: dark) and :root:not([data-theme="light"]).
+ * A media query cannot share a selector list with a plain rule, so the dark
+ * case is two rules; each holds only `color-scheme` and the toggle's label
+ * switch, never a colour. `color-scheme` also themes the browser's own
+ * scrollbars and form controls.
  */
 :root {
   color-scheme: light;
-  --background: #ffffff;
-  --surface: #ffffff;
-  --surface-muted: #f0f0f0; /* RawBlock surface-sunken: inputs, stat tiles */
-  --foreground: #000000;
-  --muted: #474747; /* 9.3:1 on surface, 8.2:1 on surface-muted */
-  --subtle: #666666; /* 5.7:1 / 5.0:1 */
-  --border: #000000;
-  --grid: #bdbdbd; /* chart gridlines only: decorative, not text */
-  --disabled-border: #cccccc;
-  --link: #0000ff; /* links only, 8.6:1 */
-  --good: #007000; /* pure green #008000 darkened: 6.3:1 / 5.6:1 */
-  --warn: #a85400; /* pure orange darkened: 5.3:1 / 4.7:1 */
-  --bad: #c40000; /* pure red darkened: 6.3:1 / 5.5:1 */
-  --good-solid: #007000; /* solid DEAL blocks, white text 6.3:1 */
-  --bad-solid: #c40000; /* white text 6.3:1 */
-  --on-solid: #ffffff;
 }
 
 .inverted,
 .invert-hover:hover,
 .group:hover .invert-on-group-hover {
-  --background: #000000;
-  --surface: #000000;
-  --surface-muted: #1a1a1a;
-  --foreground: #ffffff;
-  --muted: #c2c2c2;
-  --subtle: #9e9e9e;
-  --border: #ffffff;
-  --grid: #5c5c5c;
-  --disabled-border: #4d4d4d;
-  --link: #9999ff;
-  --good: #33cc33;
-  --warn: #ffa500;
-  --bad: #ff5c5c;
+  color-scheme: dark;
   background-color: var(--surface);
   color: var(--foreground);
 }
 
+/* ThemeToggle renders both labels; only the one naming the other theme is
+   displayed, so the first paint is right without waiting for hydration and a
+   screen reader finds one label (display: none leaves the accessibility tree). */
+.theme-label-for-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] :is(.inverted, .invert-hover:hover, .group:hover .invert-on-group-hover) {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] .theme-label-for-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-label-for-dark {
+  display: inline;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --background: #000000;
-    --surface: #000000;
-    --surface-muted: #1a1a1a;
-    --foreground: #ffffff;
-    --muted: #c2c2c2; /* 11.8:1 on surface, 9.8:1 on surface-muted */
-    --subtle: #9e9e9e; /* 7.8:1 / 6.5:1 */
-    --border: #ffffff;
-    --grid: #5c5c5c;
-    --disabled-border: #4d4d4d;
-    --link: #9999ff; /* #0000ff is 2.4:1 on black: lightened to 8.4:1 */
-    --good: #33cc33; /* 9.8:1 / 8.1:1 */
-    --warn: #ffa500; /* 10.6:1 / 8.8:1 */
-    --bad: #ff5c5c; /* 6.9:1 / 5.8:1 */
   }
 
-  .inverted,
-  .invert-hover:hover,
-  .group:hover .invert-on-group-hover {
-    --background: #ffffff;
-    --surface: #ffffff;
-    --surface-muted: #f0f0f0;
-    --foreground: #000000;
-    --muted: #474747;
-    --subtle: #666666;
-    --border: #000000;
-    --grid: #bdbdbd;
-    --disabled-border: #cccccc;
-    --link: #0000ff;
-    --good: #007000;
-    --warn: #a85400;
-    --bad: #c40000;
+  :root:not([data-theme="light"]) :is(.inverted, .invert-hover:hover, .group:hover .invert-on-group-hover) {
+    color-scheme: light;
+  }
+
+  :root:not([data-theme="light"]) .theme-label-for-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .theme-label-for-dark {
+    display: inline;
   }
 }
 

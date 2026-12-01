@@ -1,5 +1,7 @@
 "use client";
 
+import { useLayoutEffect } from "react";
+import { applyStoredTheme } from "@/lib/theme";
 import "./globals.css";
 
 /**
@@ -16,6 +18,10 @@ import "./globals.css";
  * that failed.
  */
 export default function GlobalError() {
+  // This document replaces the layout, so the layout's <head> theme script is
+  // gone; apply the visitor's stored theme before the first paint here.
+  useLayoutEffect(applyStoredTheme, []);
+
   return (
     <html lang="th">
       <head>
